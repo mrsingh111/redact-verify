@@ -96,6 +96,12 @@ async function waitBadge(page) {
   return (await page.textContent("#verdict .badge")).trim();
 }
 
+async function settle(page) {
+  await page
+    .waitForFunction(() => document.getAnimations().every((a) => a.playState === "finished"), null, { timeout: 5000 })
+    .catch(() => {});
+}
+
 async function upload(page, file) {
   // Reset the input so the change event fires even for the same file.
   await page.evaluate(() => {
@@ -141,6 +147,7 @@ async function main() {
   assert.equal(res.status(), 200);
   assert.match(await page.title(), /redact-verify/);
   assert.match(await page.textContent(".privacy"), /never leaves|no upload/i);
+  await settle(page);
   const logoOk = await page.evaluate(() => {
     const img = document.querySelector(".brand .logo");
     return !!img && img.complete && img.naturalWidth > 0;
@@ -148,6 +155,14 @@ async function main() {
   assert.equal(logoOk, true, "header logo should load");
   await page.screenshot({ path: join(outDir, `web-start${live ? "-live" : ""}.png`), fullPage: true });
   stats.push(["index.html", "ok", `${requests.length} requests`]);
+
+  // --- 0. sample button: loads the bundled specimen and shows FAIL ---
+  step("click 'Try a sample PDF', expect FAIL on the bundled specimen");
+  await page.click("#btn-sample");
+  assert.equal(await waitBadge(page), "FAIL");
+  assert.match(await page.textContent("#fileName"), /sample-leaky\.pdf/);
+  assert.match(await page.textContent("#report"), /TEXT HIDDEN UNDER DARK BOXES \(4\)/);
+  stats.push(["sample button", "FAIL as expected", "bundled sample-leaky.pdf loaded"]);
 
   // --- 1. leaky.pdf: check must FAIL and list hidden text ---
   step("upload leaky.pdf, expect FAIL with the hidden lines");
@@ -169,7 +184,22 @@ async function main() {
     return { w: c.width, h: c.height, dark };
   });
   assert.ok(previewInk.w > 200 && previewInk.dark > 2000, `preview should show the page (${JSON.stringify(previewInk)})`);
+  await settle(page);
   await page.screenshot({ path: join(outDir, `web-fail${live ? "-live" : ""}.png`), fullPage: true });
+  const layout = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll("#report .line")];
+    return {
+      rows: rows.length,
+      minOpacity: Math.min(...rows.map((r) => Number(getComputedStyle(r).opacity))),
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      previewVisible: document.getElementById("preview").getBoundingClientRect().width > 100,
+    };
+  });
+  assert.equal(layout.rows, 10, "4 hidden + 3 pattern + 3 metadata rows");
+  assert.ok(layout.minOpacity > 0.99, `all rows should be fully visible after the stagger (min ${layout.minOpacity})`);
+  assert.ok(layout.overflowX <= 0, `no horizontal overflow (${layout.overflowX}px)`);
+  assert.equal(layout.previewVisible, true);
+  stats.push(["layout", "10/10 rows visible", `${layout.rows} rows, opacity ${layout.minOpacity}, overflowX ${layout.overflowX}px`]);
   stats.push(["check leaky", "FAIL as expected", `${previewInk.w}x${previewInk.h} preview`]);
 
   // --- 2. flatten download -> CLI check must PASS ---
@@ -240,6 +270,34 @@ async function main() {
 
   const appErrors = errors.filter((e) => !/Could not read this PDF/.test(e) && !/InvalidPDF|InvalidPDFException/.test(e));
   stats.push(["console errors", appErrors.length ? appErrors.join(" | ") : "none", ""]);
+
+  // --- 6. prefers-reduced-motion: opacity-only variants ---
+  step("prefers-reduced-motion: motion is replaced by gentle fades");
+  const rmCtx = await browser.newContext({ reducedMotion: "reduce", viewport: { width: 1280, height: 900 } });
+  const rmPage = await rmCtx.newPage();
+  await rmPage.goto(base, { waitUntil: "networkidle" });
+  const revealAnim = await rmPage.evaluate(() => getComputedStyle(document.querySelector(".reveal")).animationName);
+  assert.match(revealAnim, /fade-only/);
+  await rmPage.click("#btn-sample");
+  await waitBadge(rmPage);
+  const rowAnim = await rmPage.evaluate(() => getComputedStyle(document.querySelector(".line")).animationName);
+  assert.match(rowAnim, /fade-only/);
+  await rmCtx.close();
+  stats.push(["reduced motion", "fade-only", `reveal=${revealAnim} row=${rowAnim}`]);
+
+  // --- 7. mobile layout: no horizontal overflow at 390px ---
+  step("mobile viewport (390x844): no horizontal overflow");
+  const mCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mPage = await mCtx.newPage();
+  await mPage.goto(base, { waitUntil: "networkidle" });
+  await mPage.click("#btn-sample");
+  await waitBadge(mPage);
+  await settle(mPage);
+  const mOverflow = await mPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(mOverflow <= 0, `mobile horizontal overflow: ${mOverflow}px`);
+  await mPage.screenshot({ path: join(outDir, `web-mobile${live ? "-live" : ""}.png`), fullPage: true });
+  await mCtx.close();
+  stats.push(["mobile 390px", "no overflow", `overflowX ${mOverflow}px`]);
 
   await browser.close();
   if (server) server.close();

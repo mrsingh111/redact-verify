@@ -17,6 +17,8 @@ const els = {
   panel: $("panel"),
   fileName: $("fileName"),
   status: $("status"),
+  spinner: $("spinner"),
+  btnSample: $("btn-sample"),
   verdict: $("verdict"),
   report: $("report"),
   preview: $("preview"),
@@ -108,7 +110,7 @@ function canvasBytes(canvas) {
   });
 }
 
-async function rasterize(bytes, { auto = false, scale = 2 } = {}) {
+async function rasterize(bytes, { auto = false, scale = 2, onProgress } = {}) {
   const doc = await loadDoc(bytes);
   const out = await PDFDocument.create();
   out.setCreator("redact-verify");
@@ -116,6 +118,7 @@ async function rasterize(bytes, { auto = false, scale = 2 } = {}) {
   const redacted = [];
 
   for (let n = 1; n <= doc.numPages; n++) {
+    onProgress?.({ page: n, pages: doc.numPages });
     const page = await doc.getPage(n);
     const viewport = page.getViewport({ scale });
     const base = page.getViewport({ scale: 1 });
@@ -173,9 +176,11 @@ function renderReport(r) {
       el("h2", { class: "sec fail", text: `TEXT HIDDEN UNDER DARK BOXES (${hidden.length})` }),
       el("p", { class: "hint", text: "Still selectable / copy-pasteable from the file:" }),
     );
-    for (const h of hidden) {
-      frag.append(el("div", { class: "line" }, [el("span", { class: "pg", text: `page ${h.page}` }), el("code", { text: JSON.stringify(h.str) })]));
-    }
+    hidden.forEach((h, i) => {
+      const row = el("div", { class: "line" }, [el("span", { class: "pg", text: `page ${h.page}` }), el("code", { text: JSON.stringify(h.str) })]);
+      row.style.setProperty("--i", String(Math.min(i, 6)));
+      frag.append(row);
+    });
   }
 
   const pii = r.pages.flatMap((p) => p.pii.map((h) => ({ page: p.index, ...h })));
@@ -184,17 +189,21 @@ function renderReport(r) {
       el("h2", { class: `sec ${hidden.length ? "fail" : "warn"}`, text: `PERSONAL-DATA PATTERNS (${pii.length})` }),
       el("p", { class: "hint", text: "In the text layer — review whether these should be shared:" }),
     );
-    for (const h of pii) {
-      frag.append(el("div", { class: "line" }, [el("span", { class: "pg", text: `page ${h.page}` }), el("span", { class: "kind", text: h.type }), el("code", { text: JSON.stringify(h.value) })]));
-    }
+    pii.forEach((h, i) => {
+      const row = el("div", { class: "line" }, [el("span", { class: "pg", text: `page ${h.page}` }), el("span", { class: "kind", text: h.type }), el("code", { text: JSON.stringify(h.value) })]);
+      row.style.setProperty("--i", String(Math.min(hidden.length + i, 6)));
+      frag.append(row);
+    });
   }
 
   if (r.metadata.personal.length) {
     frag.append(el("h2", { class: "sec warn", text: `METADATA (${r.metadata.personal.length})` }));
-    for (const m of r.metadata.personal) {
+    r.metadata.personal.forEach((m, i) => {
       const note = m.source === "field" ? "" : ` (${m.source})`;
-      frag.append(el("div", { class: "line" }, [el("span", { class: "kind", text: m.key }), el("code", { text: JSON.stringify(m.value) + note })]));
-    }
+      const row = el("div", { class: "line" }, [el("span", { class: "kind", text: m.key }), el("code", { text: JSON.stringify(m.value) + note })]);
+      row.style.setProperty("--i", String(Math.min(pii.length + i, 6)));
+      frag.append(row);
+    });
   }
 
   frag.append(el("h2", { class: "sec", text: "NEXT STEP" }));
@@ -222,8 +231,9 @@ function showError(message) {
   els.error.hidden = !message;
 }
 
-function setStatus(message) {
+function setStatus(message, busy = false) {
   els.status.textContent = message;
+  els.spinner.hidden = !busy;
 }
 
 function download(bytes, name) {
@@ -238,7 +248,7 @@ function download(bytes, name) {
 
 async function runCheck() {
   showError("");
-  setStatus("Checking…");
+  setStatus("Checking…", true);
   els.verdict.replaceChildren();
   els.report.replaceChildren();
   try {
@@ -255,58 +265,67 @@ async function runCheck() {
           : report.totals.pii > 0
             ? "No hidden text, but pattern matches in the text layer need a look."
             : "Metadata still identifies this file.",
+      false,
     );
   } catch (err) {
     showError(`Could not read this PDF: ${err.message}`);
-    setStatus("");
+    setStatus("", false);
   }
 }
 
 async function runAction(kind) {
   showError("");
-  setStatus(kind === "flatten" ? "Flattening pages…" : "Redacting matching lines…");
+  const verb = kind === "redact" ? "Redacting" : "Flattening";
+  setStatus(`${verb} pages…`, true);
   els.btnFlatten.disabled = true;
   els.btnRedact.disabled = true;
   try {
-    const { bytes, redacted } = await rasterize(state.bytes, { auto: kind === "redact" });
+    const { bytes, redacted } = await rasterize(state.bytes, {
+      auto: kind === "redact",
+      onProgress: ({ page, pages }) => setStatus(`${verb} page ${page} of ${pages}…`, true),
+    });
     const base = state.name.replace(/\.pdf$/i, "");
     const outName = `${base}-${kind === "redact" ? "redacted" : "safe"}.pdf`;
     download(bytes, outName);
-    setStatus(
+    const savedMsg =
       kind === "flatten"
         ? `Saved ${outName}: page images only, no text layer, no metadata.`
         : `Saved ${outName} with ${redacted.length} line(s) blacked out: ` +
-            redacted.map((r) => `p${r.page} ${JSON.stringify(r.text)}`).join("; ") +
-            ". Names are not auto-detected — check the result. Re-checking…",
-    );
+          redacted.map((r) => `p${r.page} ${JSON.stringify(r.text)}`).join("; ") +
+          ". Names are not auto-detected — check the result.";
+    setStatus(savedMsg + " Re-checking…", true);
     // Re-check the produced file so the page shows the outcome.
     const report = await check(bytes, outName);
     els.verdict.replaceChildren(verdictBadge(report.verdict));
     els.report.replaceChildren(renderReport(report));
+    setStatus(savedMsg, false);
   } catch (err) {
     showError(`Failed: ${err.message}`);
-    setStatus("");
+    setStatus("", false);
   } finally {
     els.btnFlatten.disabled = false;
     els.btnRedact.disabled = false;
   }
 }
 
-async function onFile(file) {
-  if (!file) return;
+async function loadBytes(bytes, name) {
   showError("");
-  const buf = await file.arrayBuffer();
-  const bytes = new Uint8Array(buf);
   if (bytes.length > 25 * 1024 * 1024) {
     showError("That file is larger than 25 MB — too big for the browser version. Use the CLI instead.");
     return;
   }
-  state.name = file.name || "document.pdf";
+  state.name = name || "document.pdf";
   state.bytes = bytes;
   els.fileName.textContent = state.name;
   els.panel.hidden = false;
   els.preview.hidden = true;
   await runCheck();
+}
+
+async function onFile(file) {
+  if (!file) return;
+  const buf = await file.arrayBuffer();
+  await loadBytes(new Uint8Array(buf), file.name || "document.pdf");
 }
 
 els.file.addEventListener("change", (e) => onFile(e.target.files?.[0]));
@@ -322,3 +341,13 @@ els.drop.addEventListener("drop", (e) => {
 });
 els.btnFlatten.addEventListener("click", () => runAction("flatten"));
 els.btnRedact.addEventListener("click", () => runAction("redact"));
+els.btnSample.addEventListener("click", async () => {
+  showError("");
+  try {
+    const res = await fetch("sample-leaky.pdf");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    await loadBytes(new Uint8Array(await res.arrayBuffer()), "sample-leaky.pdf");
+  } catch (err) {
+    showError(`Could not load the sample: ${err.message}`);
+  }
+});

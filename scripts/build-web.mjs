@@ -26,6 +26,8 @@ const result = await build({
 for (const f of ["index.html", "styles.css"]) {
   writeFileSync(join(docs, f), readFileSync(join(root, "web", f)));
 }
+// the "Try a sample PDF" button loads this same-origin specimen
+writeFileSync(join(docs, "sample-leaky.pdf"), readFileSync(join(root, "fixtures", "leaky.pdf")));
 
 // 3. pdf.js runtime assets (worker, fonts, cmaps, wasm decoders)
 writeFileSync(join(docs, "pdf.worker.min.mjs"), readFileSync(join(pdfjs, "build", "pdf.worker.min.mjs")));
