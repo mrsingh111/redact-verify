@@ -127,10 +127,15 @@ export function coverage(p, q) {
   return ((x1 - x0) * (y1 - y0)) / area;
 }
 
-export async function extractDarkBoxes(page, OPS) {
+// Scans the operator list once and returns the dark filled boxes plus every
+// showText run with the fill luminance it was drawn in (0 = black, 1 = white).
+// Light text over a dark banner is visible: that luminance is how we tell a
+// real cover-up from a design.
+export async function extractOps(page, OPS) {
   const { fnArray, argsArray } = await page.getOperatorList();
   const names = Object.fromEntries(Object.entries(OPS).map(([k, v]) => [v, k]));
   const boxes = [];
+  const runs = [];
   const ids = OPS;
   const FILL_PAINT = new Set(
     [
@@ -196,17 +201,62 @@ export async function extractDarkBoxes(page, OPS) {
     ) {
       if (pending && lum <= DARK) pushBox(pending);
       pending = null;
+    } else if (name === "showText") {
+      const glyphs = a[0] || [];
+      let text = "";
+      for (const g of glyphs) text += g.unicode ?? "";
+      if (text) runs.push({ text, lum });
     } else if (name === "endPath") {
       pending = null;
     }
   }
-  return boxes;
+  return { darkBoxes: boxes, runs };
 }
+
+export async function extractDarkBoxes(page, OPS) {
+  return (await extractOps(page, OPS)).darkBoxes;
+}
+
+// Matches text items (from getTextContent) against the showText runs by
+// character order, so each item learns the fill colour it was drawn in.
+// Items we cannot match stay undefined and are treated as dark (conservative).
+export function attachTextLuminance(items, runs) {
+  const stream = [];
+  for (const r of runs) for (const ch of r.text) stream.push({ ch, lum: r.lum });
+  let cursor = 0;
+  for (const it of items) {
+    const chars = [...it.str].filter((c) => !/\s/.test(c));
+    if (chars.length === 0) {
+      it.lum = 1;
+      continue;
+    }
+    const lums = [];
+    for (const ch of chars) {
+      let j = cursor;
+      while (j < stream.length && stream[j].ch !== ch) j++;
+      if (j < stream.length) {
+        lums.push(stream[j].lum);
+        cursor = j + 1;
+      }
+    }
+    if (lums.length >= Math.max(1, Math.ceil(chars.length * 0.5))) {
+      it.lum = Math.max(...lums);
+    } else {
+      it.lum = undefined;
+    }
+  }
+  return items;
+}
+
+// Text is only hidden when the box covers it AND the text itself is dark:
+// white text over a dark header is visible, not a leak.
+const DARK_TEXT_MAX = 0.35;
 
 export function findHiddenText(items, darkBoxes) {
   const hits = [];
   for (const it of items) {
     if (!it.str.trim()) continue;
+    if (typeof it.lum === "number" && it.lum > DARK_TEXT_MAX) continue;
     const worst = Math.max(0, ...darkBoxes.map((b) => coverage(it.box, b)));
     if (worst >= 0.5) hits.push({ str: it.str, box: it.box, coverage: worst });
   }

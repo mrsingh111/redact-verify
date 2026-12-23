@@ -2,7 +2,7 @@
 // No fetch(), no upload. The PDF bytes never leave this tab.
 import * as pdfjs from "pdfjs-dist/build/pdf.mjs";
 import { PDFDocument } from "pdf-lib";
-import { extractDarkBoxes, extractItems, findHiddenText, linesOf, textOf } from "../src/extract.mjs";
+import { attachTextLuminance, extractItems, extractOps, findHiddenText, linesOf, textOf } from "../src/extract.mjs";
 import { scanText } from "../src/pii.mjs";
 import { summarize } from "../src/core.mjs";
 
@@ -67,7 +67,8 @@ async function check(bytes, name) {
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const items = await extractItems(page);
-    const darkBoxes = await extractDarkBoxes(page, OPS);
+    const { darkBoxes, runs } = await extractOps(page, OPS);
+    attachTextLuminance(items, runs);
     const text = textOf(items);
     pages.push({
       index: n,
@@ -179,7 +180,10 @@ function renderReport(r) {
 
   const pii = r.pages.flatMap((p) => p.pii.map((h) => ({ page: p.index, ...h })));
   if (pii.length) {
-    frag.append(el("h2", { class: "sec fail", text: `PERSONAL-DATA PATTERNS (${pii.length})` }));
+    frag.append(
+      el("h2", { class: `sec ${hidden.length ? "fail" : "warn"}`, text: `PERSONAL-DATA PATTERNS (${pii.length})` }),
+      el("p", { class: "hint", text: "In the text layer — review whether these should be shared:" }),
+    );
     for (const h of pii) {
       frag.append(el("div", { class: "line" }, [el("span", { class: "pg", text: `page ${h.page}` }), el("span", { class: "kind", text: h.type }), el("code", { text: JSON.stringify(h.value) })]));
     }
@@ -204,7 +208,7 @@ function renderReport(r) {
       ]),
     );
   } else if (r.verdict === "WARN") {
-    frag.append(el("p", { class: "hint", text: "Body looks clean, but metadata still identifies the document. Flatten to drop it." }));
+    frag.append(el("p", { class: "hint", text: "No text hidden under a dark box. Review the pattern matches and metadata above; redact PII lines if they should not be shared, or flatten to drop the text layer and metadata entirely." }));
   } else if (r.totals.chars === 0) {
     frag.append(el("p", { class: "hint good", text: "No text layer — the file is flat image data. Nothing to recover." }));
   } else {
@@ -246,9 +250,11 @@ async function runCheck() {
     setStatus(
       report.verdict === "PASS"
         ? "Passed."
-        : report.verdict === "WARN"
-          ? "Metadata still identifies this file."
-          : "This file leaks what the boxes were meant to hide.",
+        : report.verdict === "FAIL"
+          ? "This file leaks what the boxes were meant to hide."
+          : report.totals.pii > 0
+            ? "No hidden text, but pattern matches in the text layer need a look."
+            : "Metadata still identifies this file.",
     );
   } catch (err) {
     showError(`Could not read this PDF: ${err.message}`);

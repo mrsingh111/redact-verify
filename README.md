@@ -134,18 +134,25 @@ redact-verify redact  <in.pdf> <out.pdf> [--auto] [--box x,y,w,h]... [--scale 2]
 
 | Source | What it reports |
 | --- | --- |
-| Text under dark fills | Text items whose bounding box is ≥50% covered by a dark filled shape (`fill` / `eoFill` after `constructPath` or `rectangle`). |
+| Text under dark fills | Text items whose bounding box is ≥50% covered by a dark filled shape (`fill` / `eoFill` after `constructPath` or `rectangle`) **and** that were drawn in a dark colour themselves. White text on a dark header is visible, so it is not flagged. |
 | Text layer | Emails, IBANs, SSNs, and runs of 9+ digits (phones, account/card numbers). |
 | Metadata | `Author`, `Title`, `Subject`, `Keywords`, plus any metadata value matching a PII pattern. |
 
-A file **FAIL**s if text is hidden under a box or a PII pattern is present;
-**WARN**s if only metadata identifies it; **PASS**es otherwise.
+- **FAIL** — text is hidden under a dark box. That is a definite leak; exit code 1.
+- **WARN** — no hidden text, but the text layer matches PII patterns (which may be
+  legitimate on a public form) or metadata identifies the document.
+- **PASS** — nothing flagged.
+
+Pattern matches in *visible* text only warn on purpose: a public IRS form really
+does print phone numbers and email addresses, and that is not a redaction leak.
 
 ## How it works
 
 - [`pdfjs-dist`](https://github.com/mozilla/pdf.js) extracts text runs with
   their positions, and the operator list to reconstruct dark filled boxes
-  (tracking the fill colour and transform stack per page).
+  (tracking the fill colour and transform stack per page) and the fill colour
+  each text run was drawn in, so white-on-dark headings are not mistaken for
+  hidden text.
 - [`@napi-rs/canvas`](https://github.com/Brooooooklyn/canvas) renders pages to
   bitmaps for `flatten` / `redact`.
 - [`pdf-lib`](https://github.com/Hopding/pdf-lib) writes the image-only PDF.
@@ -173,15 +180,16 @@ test/web-e2e.mjs          browser end-to-end test (Playwright + system Chrome)
 ## Tests
 
 ```bash
-npm run fixtures      # regenerate the four sample PDFs
-npm test              # 9 tests: verdicts, CLI exit codes, pixel checks
+npm run fixtures      # regenerate the five sample PDFs
+npm test              # 11 tests: verdicts, CLI exit codes, pixel checks
 npm run test:web      # browser E2E in Chrome (or set CHROME_PATH)
 ```
 
 The browser test uploads a leaky PDF, asserts the FAIL report names the hidden
 text, downloads the flattened file and checks it with the CLI (PASS, 0 chars),
-does the same for `redact` on visible PII, feeds a non-PDF to check the error
-state, and fails if any request leaves the page origin.
+checks that white text on a dark header passes, does the same for `redact` on
+visible PII, feeds a non-PDF to check the error state, and fails if any request
+leaves the page origin.
 
 The fixtures are generated in code (`fixtures/make-fixtures.mjs`) so every
 case is reproducible:
@@ -191,11 +199,28 @@ case is reproducible:
 | `leaky.pdf` | sensitive text with black rectangles painted over it | FAIL |
 | `clean.pdf` | black boxes painted over nothing | PASS |
 | `metadata.pdf` | no body text, author/title still set | WARN |
-| `exposed.pdf` | sensitive text visible, no boxes | FAIL |
+| `exposed.pdf` | sensitive text visible, no boxes | WARN (pattern matches) |
+| `banner.pdf` | white text on a dark blue header (visible design) | PASS |
 
 The tests render PDFs to pixels and assert that flattening leaves the page
 looking the same, that `redact --auto` actually turns the email line black,
 and that the text layer is gone afterwards.
+
+### Tested against real documents
+
+Three real-world PDFs were run through the CLI and the browser app (they are
+not committed to the repo):
+
+| Document | `check` | Notes |
+| --- | --- | --- |
+| IRS Form W-9, Rev. March 2024 (6 pages, fillable, 137 KB) | WARN | No false "hidden text" on its white-on-dark Part I/II headers; the five pattern matches are public IRS phone numbers and email addresses. Flatten → PASS, 0 chars, 6 pages in 2.0 s. |
+| NIST AI RMF 1.0 (48 pages, 1.9 MB) | WARN | White cover text over the dark cover was not flagged; one public email. Flatten → PASS, 48 pages in 10.5 s. |
+| W3C `dummy.pdf` (1 page) | WARN | Only an Author metadata field. |
+
+Flattened real pages were re-rendered and compared by eye and by pixel diff:
+they look like the originals (dense W-9 text, headers, checkboxes intact).
+
+![the web app checking the real IRS W-9](docs/real-w9.png)
 
 ## Limitations (read these before trusting it with a real document)
 
@@ -209,6 +234,12 @@ and that the text layer is gone afterwards.
   box on a dark page, or an image pasted over text is not flagged as a box
   (the underlying text is still reported under "personal-data patterns" if it
   matches one, and always shows up in `--json` text output).
+- **Pattern matches are not verdicts.** A phone number or email printed on
+  purpose (a public form, a letterhead) warns like any other match; read the
+  report before treating a WARN as a leak.
+- **Form field values (AcroForm) are not inspected yet.** A fillable PDF can
+  hold answers that are not in the page text layer. Flattening removes them
+  along with everything else, but `check` does not report their contents.
 - **Images are not OCR'd.** Scanned pages with visible PII in the pixels are
   reported as PASS with 0 chars — that is the expected result for `flatten`
   output, but check scanned documents by eye.

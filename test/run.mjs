@@ -69,6 +69,19 @@ test("check: clean.pdf passes (boxes painted over nothing)", async () => {
   assert.equal(r.totals.pii, 0);
 });
 
+test("check: white text on a dark banner is visible, not hidden", async () => {
+  const r = await verifyPdf(fixture("banner.pdf"));
+  assert.equal(r.verdict, "PASS");
+  assert.equal(r.totals.hidden, 0);
+});
+
+test("check: pattern matches in visible text warn instead of failing", async () => {
+  const r = await verifyPdf(fixture("exposed.pdf"));
+  assert.equal(r.verdict, "WARN");
+  assert.equal(r.totals.hidden, 0);
+  assert.ok(r.totals.pii >= 3, "exposed.pdf should still report its pattern matches");
+});
+
 test("check: metadata.pdf warns about author/title only", async () => {
   const r = await verifyPdf(fixture("metadata.pdf"));
   assert.equal(r.verdict, "WARN");

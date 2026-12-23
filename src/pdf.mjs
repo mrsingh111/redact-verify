@@ -3,7 +3,7 @@
 import { OPS, getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { extractDarkBoxes as extractDarkBoxesWithOps } from "./extract.mjs";
+import { extractOps as extractOpsWithOps } from "./extract.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const STANDARD_FONTS = join(here, "..", "node_modules", "pdfjs-dist", "standard_fonts") + "/";
@@ -17,11 +17,12 @@ export async function openPdf(bytes) {
   }).promise;
 }
 
-export async function extractDarkBoxes(page) {
-  return extractDarkBoxesWithOps(page, OPS);
+export async function extractOps(page) {
+  return extractOpsWithOps(page, OPS);
 }
 
 export {
+  attachTextLuminance,
   coverage,
   extractItems,
   findHiddenText,

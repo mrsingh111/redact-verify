@@ -3,6 +3,7 @@
 // clean.pdf      -> same layout, sensitive text never added to the file
 // metadata.pdf   -> no body text, but author/title metadata still leaks a name
 // exposed.pdf    -> sensitive text fully visible, no boxes: input for `redact --auto`
+// banner.pdf     -> white text on a dark blue banner: visible design, NOT a leak
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -89,8 +90,20 @@ async function buildExposed() {
   writeFileSync(join(here, "exposed.pdf"), await doc.save());
 }
 
+async function buildBanner() {
+  const doc = await PDFDocument.create();
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const page = doc.addPage([595, 842]);
+  // A dark section header with white text drawn on top: readable, not hidden.
+  page.drawRectangle({ x: 40, y: 740, width: 515, height: 40, color: rgb(0.04, 0.16, 0.34) });
+  page.drawText("Part I", { x: 56, y: 752, size: 16, font: bold, color: rgb(1, 1, 1) });
+  page.drawText("Public heading only", { x: 56, y: 700, size: 12, font: bold });
+  writeFileSync(join(here, "banner.pdf"), await doc.save());
+}
+
 await buildLeaky();
 await buildClean();
 await buildMetadataLeak();
 await buildExposed();
+await buildBanner();
 console.log("fixtures written to", here);

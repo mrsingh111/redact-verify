@@ -43,12 +43,15 @@ export function summarize({ fileName, bytes, pageCount, pages, info = {} }) {
 
   const reasons = [];
   if (hiddenTotal) reasons.push(`${hiddenTotal} text item(s) hidden under dark boxes`);
-  if (piiTotal) reasons.push(`${piiTotal} personal-data pattern(s) in the text layer`);
+  if (piiTotal) reasons.push(`${piiTotal} personal-data pattern(s) in the text layer (review)`);
   if (meta.personal.length) reasons.push(`${meta.personal.length} personal field(s) in document metadata`);
 
+  // Only text hidden under a dark box is a definite leak. Pattern matches in
+  // visible text and metadata can be legitimate (a public form's phone number,
+  // an author field), so they warn instead of failing.
   let verdict = "PASS";
-  if (hiddenTotal || piiTotal) verdict = "FAIL";
-  else if (meta.personal.length) verdict = "WARN";
+  if (hiddenTotal) verdict = "FAIL";
+  else if (piiTotal || meta.personal.length) verdict = "WARN";
 
   return {
     fileName,

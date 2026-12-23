@@ -179,10 +179,17 @@ async function main() {
   assert.equal(passBadge, "PASS");
   stats.push(["flatten", safeName, `${safePath} → CLI PASS, 0 chars`]);
 
-  // --- 3. exposed.pdf: check FAIL (PII), redact --auto -> PASS + 3 lines listed ---
+  // --- 3. banner.pdf: white text over a dark header is visible, must PASS ---
+  step("upload banner.pdf (white text on a dark header), expect PASS");
+  await upload(page, join(root, "fixtures", "banner.pdf"));
+  assert.equal(await waitBadge(page), "PASS");
+  assert.doesNotMatch(await page.textContent("#report"), /TEXT HIDDEN UNDER DARK BOXES/);
+  stats.push(["banner.pdf", "PASS as expected", "white-on-dark not flagged hidden"]);
+
+  // --- 4. exposed.pdf: WARN (visible PII), redact --auto -> PASS + 3 lines listed ---
   step("upload exposed.pdf, redact PII lines & download, expect PASS and 3 blacked-out lines");
   await upload(page, join(root, "fixtures", "exposed.pdf"));
-  assert.equal(await waitBadge(page), "FAIL");
+  assert.equal(await waitBadge(page), "WARN");
   assert.match(await page.textContent("#report"), /PERSONAL-DATA PATTERNS \(3\)/);
   const redPath = join(outDir, `e2e-redacted${live ? "-live" : ""}.pdf`);
   const redName = await download(page, "#btn-redact", redPath);

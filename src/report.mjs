@@ -49,7 +49,8 @@ export function renderReport(r) {
   const pii = r.pages.flatMap((p) => p.pii.map((h) => ({ page: p.index, ...h })));
   if (pii.length) {
     lines.push("");
-    lines.push(c("red", `  PERSONAL-DATA PATTERNS (${pii.length})`));
+    lines.push(c(hidden.length ? "red" : "yellow", `  PERSONAL-DATA PATTERNS (${pii.length})`));
+    lines.push(c("gray", "  In the text layer — review whether these should be shared:"));
     for (const h of pii) {
       lines.push(`  page ${h.page}  ${c("cyan", h.type.padEnd(20))} ${JSON.stringify(h.value)}`);
     }
@@ -78,8 +79,16 @@ export function renderReport(r) {
       );
     }
   } else if (r.verdict === "WARN") {
-    lines.push(c("yellow", "  Body looks clean, but metadata still identifies the document."));
-    lines.push(c("gray", "  Fix: redact-verify flatten <in.pdf> <out.pdf> (drops all text and metadata)."));
+    for (const reason of r.reasons) lines.push(c("yellow", `  ${reason}`));
+    lines.push(c("yellow", "  No text hidden under a dark box."));
+    if (pii.length) {
+      lines.push(
+        c("gray", "  If those matches should not be shareable: redact-verify redact <in.pdf> <out.pdf> --auto"),
+      );
+    }
+    if (r.metadata.personal.length) {
+      lines.push(c("gray", "  Flattening drops all metadata and the text layer: redact-verify flatten <in.pdf> <out.pdf>"));
+    }
   } else {
     for (const reason of r.reasons) lines.push(c("red", `  ${reason}`));
     if (hidden.length) {
