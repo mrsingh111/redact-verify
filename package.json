@@ -1,0 +1,26 @@
+{
+  "name": "redact-verify",
+  "version": "0.1.0",
+  "description": "Check whether a redacted PDF still leaks the text hidden under its black boxes, and flatten it so it doesn't.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "redact-verify": "bin/redact-verify.mjs"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "scripts": {
+    "fixtures": "node fixtures/make-fixtures.mjs",
+    "test": "node --test test/run.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438"
+  }
+}

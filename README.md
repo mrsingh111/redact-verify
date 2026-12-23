@@ -1,0 +1,155 @@
+# redact-verify
+
+**Does your "redacted" PDF still give up the text under the black boxes? Check in one command.**
+
+A black rectangle drawn on top of text does not delete the text. The words are
+still in the file, still selectable, still copy-pasteable. This is how real
+court filings, bank statements and IDs leak — and it is the single most common
+redaction mistake there is.
+
+`redact-verify` is a local, offline tool that:
+
+1. **checks** a PDF and shows you every string that is still recoverable —
+   flagging text that sits under a dark box, personal-data patterns
+   (emails, card/account numbers, phone numbers, IBANs, SSNs), and identifying
+   metadata;
+2. **flattens** the file to page images, so nothing survives except the pixels
+   (visually identical, text layer gone, metadata gone);
+3. **redacts** what it can find — blacking out lines that match personal-data
+   patterns, plus any boxes you supply manually — before flattening.
+
+No uploads, no accounts, no network calls. It runs on your machine.
+
+```
+$ redact-verify check leaked.pdf
+
+FAIL  leaked.pdf
+  1 page · 1.2 KB · text layer: 147 chars
+
+  TEXT HIDDEN UNDER DARK BOXES (4)
+  Still selectable / copy-pasteable from the file:
+  page 1  "Client: Aisha Khan"
+  page 1  "Account: 4417 8802 9931 5521"
+  page 1  "Email: aisha.khan@example.com"
+  page 1  "Phone: +44 7700 900123"
+
+  PERSONAL-DATA PATTERNS (3)
+  page 1  card/account number  "4417 8802 9931 5521"
+  page 1  email                "aisha.khan@example.com"
+  page 1  phone/ID number      "+44 7700 900123"
+
+  METADATA (3)
+  Author     "Aisha Khan"
+  Title      "Statement - Aisha Khan"
+  Subject    "Account statement"
+
+  4 text item(s) hidden under dark boxes
+  3 personal-data pattern(s) in the text layer
+  3 personal field(s) in document metadata
+  A black rectangle does not delete text. Fix: redact-verify flatten <in.pdf> <out.pdf>
+```
+
+```
+$ redact-verify flatten leaked.pdf safe.pdf
+Wrote safe.pdf (19313 bytes). Flat images only — no text layer, no metadata.
+
+$ redact-verify check safe.pdf
+PASS  safe.pdf
+  1 page · 18.9 KB · text layer: 0 chars
+
+  No text layer — the file is flat image data. Nothing to recover.
+```
+
+## Install
+
+Requires Node.js 20 or newer.
+
+```bash
+git clone <this repo> && cd redact-verify
+npm install
+npm link            # puts `redact-verify` on your PATH
+# or run it without linking:
+node bin/redact-verify.mjs check file.pdf
+```
+
+## Usage
+
+```
+redact-verify check   <file.pdf> [--json]
+redact-verify flatten <in.pdf> <out.pdf> [--scale 2]
+redact-verify redact  <in.pdf> <out.pdf> [--auto] [--box x,y,w,h]... [--scale 2]
+```
+
+- **`check`** exits `1` when the file fails, `0` otherwise — usable in CI or a
+  pre-send script. `--json` prints the full report as JSON.
+- **`flatten`** is the safe fix for a box-style redaction: the page looks the
+  same, but the text layer is gone. `--scale` sets rendering resolution
+  (default `2` = 144 dpi; raise it for text you need to stay crisp).
+- **`redact`** flattens and blackens lines that match personal-data patterns
+  with `--auto`. `--box x,y,w,h` blackens extra areas in PDF points
+  (origin bottom-left, y up); repeat it for more than one box.
+  **`--auto` does not detect names or addresses** — review the output, or add
+  boxes for anything else you need to hide.
+
+## What `check` looks at
+
+| Source | What it reports |
+| --- | --- |
+| Text under dark fills | Text items whose bounding box is ≥50% covered by a dark filled shape (`fill` / `eoFill` after `constructPath` or `rectangle`). |
+| Text layer | Emails, IBANs, SSNs, and runs of 9+ digits (phones, account/card numbers). |
+| Metadata | `Author`, `Title`, `Subject`, `Keywords`, plus any metadata value matching a PII pattern. |
+
+A file **FAIL**s if text is hidden under a box or a PII pattern is present;
+**WARN**s if only metadata identifies it; **PASS**es otherwise.
+
+## How it works
+
+- [`pdfjs-dist`](https://github.com/mozilla/pdf.js) extracts text runs with
+  their positions, and the operator list to reconstruct dark filled boxes
+  (tracking the fill colour and transform stack per page).
+- [`@napi-rs/canvas`](https://github.com/Brooooooklyn/canvas) renders pages to
+  bitmaps for `flatten` / `redact`.
+- [`pdf-lib`](https://github.com/Hopding/pdf-lib) writes the image-only PDF.
+
+## Tests
+
+```bash
+npm run fixtures      # regenerate the four sample PDFs
+npm test              # 9 tests: verdicts, CLI exit codes, pixel checks
+```
+
+The fixtures are generated in code (`fixtures/make-fixtures.mjs`) so every
+case is reproducible:
+
+| Fixture | What it is | Expected verdict |
+| --- | --- | --- |
+| `leaky.pdf` | sensitive text with black rectangles painted over it | FAIL |
+| `clean.pdf` | black boxes painted over nothing | PASS |
+| `metadata.pdf` | no body text, author/title still set | WARN |
+| `exposed.pdf` | sensitive text visible, no boxes | FAIL |
+
+The tests render PDFs to pixels and assert that flattening leaves the page
+looking the same, that `redact --auto` actually turns the email line black,
+and that the text layer is gone afterwards.
+
+## Limitations (read these before trusting it with a real document)
+
+- **Names and addresses are not auto-detected.** The pattern scanner is
+  intentionally narrow so it does not scream at every invoice total. Use
+  `--box` for anything it misses.
+- **Rasterized PDFs can still be OCR'd.** `flatten` removes the text layer; a
+  determined reader with OCR can read what is visibly readable. It does not
+  hide text that was never covered.
+- **Only dark filled shapes count as boxes.** A colored highlight, a white
+  box on a dark page, or an image pasted over text is not flagged as a box
+  (the underlying text is still reported under "personal-data patterns" if it
+  matches one, and always shows up in `--json` text output).
+- **Images are not OCR'd.** Scanned pages with visible PII in the pixels are
+  reported as PASS with 0 chars — that is the expected result for `flatten`
+  output, but check scanned documents by eye.
+- **Rotated pages** may shift box coordinates; the text-under-box check is
+  most reliable on upright pages.
+
+## License
+
+MIT
