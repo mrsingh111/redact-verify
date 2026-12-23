@@ -117,6 +117,13 @@ any page with ‹ › navigation and accepts drag-to-draw manual redaction boxes
 (overlay canvas), which are mapped back to PDF points and burned into the
 downloaded pages along with any `--auto` lines.
 
+Motion on the page: the hero demo loops a black bar sliding off to reveal the
+text still in the file (and has a manual toggle), aurora blobs drift behind the
+content, a pointer spotlight follows the cursor on desktop, the info cards
+animate in on scroll, and long jobs show a determinate progress bar. Everything
+uses CSS `transform`/`opacity`, hover effects are gated to fine pointers, and
+`prefers-reduced-motion` swaps movement for opacity-only fades.
+
 ```bash
 npm run build:web     # bundles web/ + src/ into docs/ (esbuild), vendors pdf.js assets
 npm run test:web      # drives real Chrome headless: check, downloads, CLI re-verify
@@ -205,8 +212,9 @@ white text on a dark header passes, does the same for `redact` on visible PII,
 uploads a form-field fixture and expects the AcroForm values listed, draws a
 manual box on the preview (undo + redraw), flattens and verifies the dragged
 region is 100% black in the download, feeds a non-PDF to check the error state,
-verifies reduced-motion animations and mobile overflow, and fails if any
-request leaves the page origin.
+verifies the hero reveal toggle and scroll-reveal cards, reduced-motion
+animations (fade-only, no aurora/spotlight) and mobile overflow, and fails if
+any request leaves the page origin.
 
 The fixtures are generated in code (`fixtures/make-fixtures.mjs`) so every
 case is reproducible:

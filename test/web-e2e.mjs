@@ -117,7 +117,18 @@ function lumPx(img, x, y) {
 
 async function settle(page) {
   await page
-    .waitForFunction(() => document.getAnimations().every((a) => a.playState === "finished"), null, { timeout: 5000 })
+    .waitForFunction(
+      () =>
+        document
+          .getAnimations()
+          .filter((a) => {
+            const t = a.effect?.getComputedTiming?.();
+            return t && t.iterations !== Infinity;
+          })
+          .every((a) => a.playState === "finished"),
+      null,
+      { timeout: 5000 },
+    )
     .catch(() => {});
 }
 
@@ -174,6 +185,41 @@ async function main() {
   assert.equal(logoOk, true, "header logo should load");
   await page.screenshot({ path: join(outDir, `web-start${live ? "-live" : ""}.png`), fullPage: true });
   stats.push(["index.html", "ok", `${requests.length} requests`]);
+
+  // --- hero demo: toggle reveals / re-hides the text under the black bars ---
+  // The demo auto-loops, so assert the toggle flips whatever the current state is.
+  step("hero demo: clicking the toggle slides the black bars away or back");
+  const wasRevealed = (await page.getAttribute(".hero-demo", "data-revealed")) === "true";
+  await page.click("#hero-toggle");
+  const nowRevealed = !wasRevealed;
+  assert.equal(await page.getAttribute("#hero-toggle", "aria-pressed"), String(nowRevealed));
+  assert.equal(await page.getAttribute(".hero-demo", "data-revealed"), String(nowRevealed));
+  if (nowRevealed) {
+    assert.match(await page.textContent("#demo-caption"), /still in the file/);
+  } else {
+    assert.match(await page.textContent("#demo-caption"), /Looks redacted/);
+  }
+  await page.waitForTimeout(650);
+  const barScale = await page.evaluate(() => {
+    const m = new DOMMatrix(getComputedStyle(document.querySelector(".demo-bar")).transform);
+    return Math.abs(m.a);
+  });
+  if (nowRevealed) assert.ok(barScale < 0.05, `black bar should slide away when revealed (scaleX ${barScale})`);
+  else assert.ok(barScale > 0.95, `black bar should cover the text when hidden (scaleX ${barScale})`);
+  await page.screenshot({ path: join(outDir, `web-hero${live ? "-live" : ""}.png`), fullPage: false });
+  stats.push(["hero demo", nowRevealed ? "revealed" : "hidden", `bar scaleX ${barScale.toFixed(3)}`]);
+
+  // --- scroll reveal: info cards animate in when scrolled to ---
+  step("scroll reveal: info cards get .in and reach full opacity");
+  const motionReady = await page.evaluate(() => document.body.classList.contains("motion-ready"));
+  assert.equal(motionReady, true, "motion-ready class should be set");
+  await page.locator(".notes .card").first().scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelectorAll(".notes .card.in").length >= 1, null, { timeout: 5000 });
+  await page.waitForTimeout(700);
+  const cardOpacity = await page.evaluate(() => Number(getComputedStyle(document.querySelector(".notes .card.in")).opacity));
+  assert.ok(cardOpacity > 0.99, `revealed card should be fully opaque (${cardOpacity})`);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  stats.push(["scroll reveal", "ok", `cards revealed, opacity ${cardOpacity}`]);
 
   // --- 0. sample button: loads the bundled specimen and shows FAIL ---
   step("click 'Try a sample PDF', expect FAIL on the bundled specimen");
@@ -363,6 +409,16 @@ async function main() {
   await rmPage.goto(base, { waitUntil: "networkidle" });
   const revealAnim = await rmPage.evaluate(() => getComputedStyle(document.querySelector(".reveal")).animationName);
   assert.match(revealAnim, /fade-only/);
+  const rmFlags = await rmPage.evaluate(() => ({
+    motionReady: document.body.classList.contains("motion-ready"),
+    cardOpacity: getComputedStyle(document.querySelector(".notes .card")).opacity,
+    auroraAnim: getComputedStyle(document.querySelector(".aurora")).animationName,
+    spotlight: getComputedStyle(document.querySelector(".spotlight")).display,
+  }));
+  assert.equal(rmFlags.motionReady, false);
+  assert.equal(rmFlags.cardOpacity, "1");
+  assert.equal(rmFlags.auroraAnim, "none");
+  assert.equal(rmFlags.spotlight, "none");
   await rmPage.click("#btn-sample");
   await waitBadge(rmPage);
   const rowAnim = await rmPage.evaluate(() => getComputedStyle(document.querySelector(".line")).animationName);

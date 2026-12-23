@@ -728,3 +728,333 @@ a {
     opacity: 0;
   }
 }
+
+/* --- hero + animated demo ------------------------------------------------ */
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 36px;
+  align-items: center;
+}
+
+@media (max-width: 880px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.hero-cta {
+  padding: 11px 18px;
+  font-size: 0.95rem;
+  text-decoration: none;
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.22) 50%, transparent 70%);
+  transform: translateX(-130%);
+  pointer-events: none;
+}
+
+@keyframes sheen {
+  to {
+    transform: translateX(130%);
+  }
+}
+
+.brand .logo {
+  animation: logo-pop 700ms var(--ease-out) both;
+  animation-delay: 60ms;
+}
+
+@keyframes logo-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.88) rotate(-4deg);
+  }
+}
+
+.hero-demo {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, rgba(20, 63, 54, 0.34), rgba(10, 20, 18, 0.62));
+  padding: 16px;
+  box-shadow: 0 30px 70px -40px rgba(0, 0, 0, 0.95);
+}
+
+.demo-paper {
+  position: relative;
+  background: #f7fffb;
+  border-radius: 10px;
+  padding: 18px 18px 20px;
+  overflow: hidden;
+  font-family: var(--mono);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+.demo-head {
+  font-weight: 700;
+  font-size: 0.92rem;
+  letter-spacing: 0.02em;
+  color: #0f172a;
+  margin-bottom: 12px;
+}
+
+.demo-line {
+  height: 9px;
+  border-radius: 5px;
+  background: #dbe7e2;
+  margin: 10px 0;
+  font-size: 0;
+  overflow: hidden;
+}
+
+.demo-secret {
+  position: relative;
+  margin: 13px 0;
+  height: 20px;
+  display: flex;
+  align-items: center;
+}
+
+.demo-text {
+  font-size: 0.8rem;
+  color: #0f172a;
+  white-space: nowrap;
+  transition:
+    color 280ms ease,
+    text-shadow 280ms ease,
+    transform 300ms var(--ease-out);
+}
+
+.demo-bar {
+  position: absolute;
+  left: -4px;
+  right: 8%;
+  top: 50%;
+  height: 22px;
+  transform: translateY(-50%) scaleX(1);
+  transform-origin: left center;
+  background: linear-gradient(180deg, #0a0f14, #000);
+  border-radius: 3px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  transition: transform 520ms var(--ease-out);
+}
+
+.hero-demo[data-revealed="true"] .demo-bar {
+  transform: translateY(-50%) scaleX(0);
+  transform-origin: right center;
+}
+
+.hero-demo[data-revealed="true"] .demo-text {
+  color: #d81f3f;
+  text-shadow: 0 0 14px rgba(244, 63, 94, 0.35);
+  transform: translateX(2px);
+}
+
+.demo-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -30%;
+  height: 30%;
+  background: linear-gradient(180deg, transparent, rgba(52, 211, 153, 0.22), transparent);
+  animation: scan 4.5s var(--ease-in-out) infinite;
+  pointer-events: none;
+}
+
+@keyframes scan {
+  0% {
+    transform: translateY(0);
+  }
+  55% {
+    transform: translateY(430%);
+  }
+  100% {
+    transform: translateY(430%);
+  }
+}
+
+.demo-caption {
+  margin: 12px 2px 0;
+  font-size: 0.82rem;
+  color: var(--dim);
+  min-height: 2.7em;
+}
+
+.hero-demo[data-revealed="true"] .demo-caption {
+  color: var(--red-bright);
+}
+
+/* --- ambient motion ----------------------------------------------------- */
+
+.aurora {
+  position: absolute;
+  width: 560px;
+  height: 560px;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: 0.4;
+  will-change: transform;
+}
+
+.aurora.a1 {
+  top: -240px;
+  left: -140px;
+  background: radial-gradient(circle, rgba(52, 211, 153, 0.5), transparent 65%);
+  animation: drift1 26s ease-in-out infinite alternate;
+}
+
+.aurora.a2 {
+  top: -200px;
+  right: -160px;
+  background: radial-gradient(circle, rgba(244, 63, 94, 0.42), transparent 65%);
+  animation: drift2 32s ease-in-out infinite alternate;
+}
+
+@keyframes drift1 {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(90px, 60px, 0) scale(1.12);
+  }
+}
+
+@keyframes drift2 {
+  from {
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+  to {
+    transform: translate3d(-80px, 50px, 0) scale(0.95);
+  }
+}
+
+.spotlight {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(520px at var(--mx, 50%) var(--my, 0%), rgba(255, 107, 107, 0.08), transparent 65%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hero-cta:hover::after {
+    animation: sheen 700ms var(--ease-out);
+  }
+}
+
+/* --- progress bar ------------------------------------------------------- */
+
+.progress {
+  margin-top: 10px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #b3261e, #fb7185, #34d399);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 220ms var(--ease-out);
+}
+
+.progress.indeterminate .progress-fill {
+  transform: scaleX(0.35);
+  animation: indet 1.15s var(--ease-in-out) infinite;
+}
+
+@keyframes indet {
+  0% {
+    transform: translateX(-110%) scaleX(0.35);
+  }
+  100% {
+    transform: translateX(300%) scaleX(0.35);
+  }
+}
+
+/* --- cards: scroll reveal + pointer spotlight --------------------------- */
+
+.notes .card {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 480ms var(--ease-out),
+    opacity 480ms var(--ease-out),
+    border-color 180ms ease;
+}
+
+.motion-ready .notes .card:not(.in) {
+  opacity: 0;
+  transform: translateY(16px);
+}
+
+.notes .card.in {
+  transition-delay: calc(var(--i, 0) * 70ms);
+}
+
+.notes .card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease;
+  background: radial-gradient(260px at var(--cx, 50%) var(--cy, 50%), rgba(52, 211, 153, 0.12), transparent 70%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .notes .card:hover::after {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora,
+  .aurora.a1,
+  .aurora.a2,
+  .demo-scan,
+  .brand .logo {
+    animation: none;
+  }
+
+  .demo-bar,
+  .demo-text {
+    transition: opacity 200ms ease;
+  }
+
+  .spotlight {
+    display: none;
+  }
+
+  .hero-cta::after {
+    display: none;
+  }
+
+  .progress.indeterminate .progress-fill {
+    animation: none;
+    transform: translateX(0) scaleX(0.5);
+  }
+
+  .notes .card {
+    transition: none;
+  }
+}

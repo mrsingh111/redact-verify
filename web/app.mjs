@@ -26,6 +26,11 @@ const els = {
   fileName: $("fileName"),
   status: $("status"),
   spinner: $("spinner"),
+  progress: $("progress"),
+  progressFill: $("progress-fill"),
+  heroToggle: $("hero-toggle"),
+  heroDemo: document.querySelector(".hero-demo"),
+  demoCaption: $("demo-caption"),
   verdict: $("verdict"),
   report: $("report"),
   preview: $("preview"),
@@ -436,6 +441,9 @@ function showError(message) {
 function setStatus(message, busy = false) {
   els.status.textContent = message;
   els.spinner.hidden = !busy;
+  els.progress.hidden = !busy;
+  els.progress.classList.toggle("indeterminate", busy);
+  if (!busy) els.progressFill.style.transform = "scaleX(0)";
 }
 
 function download(bytes, name) {
@@ -487,7 +495,11 @@ async function runAction(kind) {
     const { bytes, redacted } = await rasterize(state.bytes, {
       auto: kind === "redact",
       boxes: state.boxes,
-      onProgress: ({ page, pages }) => setStatus(`${verb} page ${page} of ${pages}…`, true),
+      onProgress: ({ page, pages }) => {
+        setStatus(`${verb} page ${page} of ${pages}…`, true);
+        els.progress.classList.remove("indeterminate");
+        els.progressFill.style.transform = `scaleX(${page / pages})`;
+      },
     });
     const manual = [...state.boxes.values()].reduce((n, list) => n + list.length, 0);
     const base = state.name.replace(/\.pdf$/i, "");
@@ -566,3 +578,97 @@ els.btnSample.addEventListener("click", async () => {
     showError(`Could not load the sample: ${err.message}`);
   }
 });
+
+// --- hero demo: reveal / re-hide the text under the bars -------------------
+
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+let heroAuto = !reduceMotion.matches;
+let heroTimer = null;
+
+function setRevealed(on) {
+  if (!els.heroDemo) return;
+  els.heroDemo.dataset.revealed = on ? "true" : "false";
+  els.heroToggle.setAttribute("aria-pressed", on ? "true" : "false");
+  els.heroToggle.textContent = on ? "Hide the text again" : "Reveal hidden text";
+  els.demoCaption.textContent = on
+    ? "Every word is still in the file — selectable, copy-pasteable."
+    : "Looks redacted… but a black box only paints over the text.";
+}
+
+if (els.heroToggle && els.heroDemo) {
+  els.heroToggle.addEventListener("click", () => {
+    heroAuto = false;
+    if (heroTimer) clearInterval(heroTimer);
+    setRevealed(els.heroDemo.dataset.revealed !== "true");
+  });
+  if (heroAuto) {
+    let on = false;
+    setRevealed(false);
+    heroTimer = setInterval(() => {
+      on = !on;
+      setRevealed(on);
+    }, 4200);
+    reduceMotion.addEventListener?.("change", (e) => {
+      if (e.matches) {
+        heroAuto = false;
+        if (heroTimer) clearInterval(heroTimer);
+        setRevealed(false);
+      }
+    });
+  }
+}
+
+// --- ambient: pointer spotlight + card spotlight --------------------------
+
+const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+if (finePointer && !reduceMotion.matches) {
+  let raf = 0;
+  let mx = 0;
+  let my = 0;
+  window.addEventListener(
+    "pointermove",
+    (e) => {
+      mx = e.clientX;
+      my = e.clientY;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const root = document.documentElement.style;
+        root.setProperty("--mx", `${mx}px`);
+        root.setProperty("--my", `${my}px`);
+      });
+    },
+    { passive: true },
+  );
+  for (const card of document.querySelectorAll(".notes .card")) {
+    card.addEventListener(
+      "pointermove",
+      (e) => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty("--cx", `${e.clientX - r.left}px`);
+        card.style.setProperty("--cy", `${e.clientY - r.top}px`);
+      },
+      { passive: true },
+    );
+  }
+}
+
+// --- scroll reveal for the info cards -------------------------------------
+
+if (!reduceMotion.matches && "IntersectionObserver" in window) {
+  const cards = [...document.querySelectorAll(".notes .card")];
+  cards.forEach((c, i) => c.style.setProperty("--i", String(i)));
+  document.body.classList.add("motion-ready");
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const en of entries) {
+        if (en.isIntersecting) {
+          en.target.classList.add("in");
+          io.unobserve(en.target);
+        }
+      }
+    },
+    { threshold: 0.12 },
+  );
+  cards.forEach((c) => io.observe(c));
+}
