@@ -20,6 +20,8 @@ redaction mistake there is.
 
 No uploads, no accounts, no network calls. It runs on your machine.
 
+![redact-verify in the terminal](docs/demo.png)
+
 ```
 $ redact-verify check leaked.pdf
 
@@ -65,12 +67,27 @@ PASS  safe.pdf
 Requires Node.js 20 or newer.
 
 ```bash
-git clone <this repo> && cd redact-verify
+git clone https://github.com/mrsingh111/redact-verify && cd redact-verify
 npm install
 npm link            # puts `redact-verify` on your PATH
 # or run it without linking:
 node bin/redact-verify.mjs check file.pdf
 ```
+
+## Try it on a fake document
+
+No PDF handy? Generate a 2-page specimen statement whose sensitive lines are
+covered with black boxes, then watch the checker pull them back out:
+
+```bash
+npm run demo                                                  # writes out/demo-leak.pdf
+node bin/redact-verify.mjs check out/demo-leak.pdf            # FAIL (exit 1)
+node bin/redact-verify.mjs flatten out/demo-leak.pdf out/demo-safe.pdf
+node bin/redact-verify.mjs check out/demo-safe.pdf            # PASS (exit 0)
+```
+
+All data in the specimen is invented (example.com email, `4111` test card,
+invalid SSN range).
 
 ## Usage
 
@@ -111,6 +128,20 @@ A file **FAIL**s if text is hidden under a box or a PII pattern is present;
   bitmaps for `flatten` / `redact`.
 - [`pdf-lib`](https://github.com/Hopding/pdf-lib) writes the image-only PDF.
 
+## Repo layout
+
+```
+bin/redact-verify.mjs     CLI entry point
+src/pdf.mjs               text items, dark boxes from the operator list
+src/pii.mjs               personal-data pattern scanner
+src/verify.mjs            builds the report and verdict
+src/report.mjs            terminal output
+src/flatten.mjs           rasterize / auto-redact to image-only PDF
+fixtures/                 generated test PDFs
+examples/                 make-demo.mjs (fake leaky PDF), make-demo-image.mjs
+test/run.mjs              node --test suite
+```
+
 ## Tests
 
 ```bash
@@ -150,6 +181,12 @@ and that the text layer is gone afterwards.
 - **Rotated pages** may shift box coordinates; the text-under-box check is
   most reliable on upright pages.
 
+## Contributing
+
+Issues and pull requests are welcome — especially other ways PDFs leak text
+(annotations, form fields, XMP metadata, incremental updates) with a small
+fixture that reproduces it. Run `npm test` before opening a PR.
+
 ## License
 
-MIT
+MIT © Sewak Singh

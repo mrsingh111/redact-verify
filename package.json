@@ -14,7 +14,8 @@
   "scripts": {
     "fixtures": "node fixtures/make-fixtures.mjs",
     "test": "node --test test/run.mjs",
-    "demo": "node examples/make-demo.mjs"
+    "demo": "node examples/make-demo.mjs",
+    "demo:image": "node examples/make-demo-image.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -23,5 +24,23 @@
     "@napi-rs/canvas": "^1.2.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mrsingh111/redact-verify.git"
+  },
+  "homepage": "https://github.com/mrsingh111/redact-verify#readme",
+  "bugs": {
+    "url": "https://github.com/mrsingh111/redact-verify/issues"
+  },
+  "keywords": [
+    "pdf",
+    "redaction",
+    "security",
+    "privacy",
+    "pdf-lib",
+    "pdfjs",
+    "cli"
+  ],
+  "author": "Sewak Singh <39985484+mrsingh111@users.noreply.github.com>"
 }
