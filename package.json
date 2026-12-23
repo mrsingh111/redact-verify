@@ -14,6 +14,8 @@
   "scripts": {
     "fixtures": "node fixtures/make-fixtures.mjs",
     "test": "node --test test/run.mjs",
+    "build:web": "node scripts/build-web.mjs",
+    "test:web": "node test/web-e2e.mjs",
     "demo": "node examples/make-demo.mjs",
     "demo:image": "node examples/make-demo-image.mjs"
   },
@@ -42,5 +44,9 @@
     "pdfjs",
     "cli"
   ],
-  "author": "Sewak Singh <39985484+mrsingh111@users.noreply.github.com>"
+  "author": "Sewak Singh <39985484+mrsingh111@users.noreply.github.com>",
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1"
+  }
 }

@@ -1,0 +1,247 @@
+// End-to-end test of the browser app in real Chrome (headless).
+// Usage:
+//   node test/web-e2e.mjs                      # serves local docs/ on a temp port
+//   BASE_URL=https://mrsingh111.github.io/redact-verify/ node test/web-e2e.mjs
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "..");
+const docs = join(root, "docs");
+const outDir = join(root, "out");
+mkdirSync(outDir, { recursive: true });
+
+const live = process.env.BASE_URL;
+const stats = [];
+
+function step(name) {
+  console.log(`• ${name}`);
+}
+
+// --- tiny static file server for docs/ (local mode only) ---
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".png": "image/png",
+  ".json": "application/json",
+  ".wasm": "application/wasm",
+  ".pfb": "application/octet-stream",
+  ".bcmap": "application/octet-stream",
+};
+
+function startServer() {
+  return new Promise((resolve) => {
+    const server = createServer((req, res) => {
+      const urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname);
+      let rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+      const file = normalize(join(docs, rel));
+      if (!file.startsWith(docs) || !existsSync(file)) {
+        res.writeHead(404).end("not found");
+        return;
+      }
+      const body = readFileSync(file);
+      res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
+      res.end(body);
+    });
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      resolve({ server, url: `http://127.0.0.1:${port}/` });
+    });
+  });
+}
+
+function browserPath() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+  ].filter(Boolean);
+  const found = candidates.find((p) => existsSync(p));
+  if (!found) throw new Error("No Chrome/Edge executable found. Set CHROME_PATH.");
+  return found;
+}
+
+function cliCheck(file) {
+  let out;
+  let status = 0;
+  try {
+    out = execFileSync(
+      process.execPath,
+      [join(root, "bin", "redact-verify.mjs"), "check", file, "--json"],
+      { encoding: "utf8" },
+    );
+  } catch (e) {
+    out = e.stdout;
+    status = e.status;
+  }
+  return { status, report: JSON.parse(out) };
+}
+
+async function waitBadge(page) {
+  await page.waitForFunction(() => {
+    const b = document.querySelector("#verdict .badge");
+    return b && b.textContent.trim().length > 0;
+  }, null, { timeout: 30000 });
+  return (await page.textContent("#verdict .badge")).trim();
+}
+
+async function upload(page, file) {
+  // Reset the input so the change event fires even for the same file.
+  await page.evaluate(() => {
+    const input = document.getElementById("file");
+    input.value = "";
+    document.getElementById("verdict").replaceChildren();
+    document.getElementById("report").replaceChildren();
+    document.getElementById("error").hidden = true;
+  });
+  await page.setInputFiles("#file", file);
+}
+
+async function download(page, buttonSelector, target) {
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click(buttonSelector)]);
+  await dl.saveAs(target);
+  return dl.suggestedFilename();
+}
+
+async function main() {
+  let server;
+  let base = live;
+  if (!base) {
+    const s = await startServer();
+    server = s.server;
+    base = s.url;
+  }
+  if (!base.endsWith("/")) base += "/";
+
+  const browser = await chromium.launch({ executablePath: browserPath(), headless: true });
+  const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const requests = [];
+  const errors = [];
+  page.on("request", (r) => requests.push(r.url()));
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push("console: " + m.text());
+  });
+  stats.push(["mode", live ? "live" : "local", base]);
+
+  step(`open ${base}`);
+  const res = await page.goto(base, { waitUntil: "networkidle" });
+  assert.equal(res.status(), 200);
+  assert.match(await page.title(), /redact-verify/);
+  assert.match(await page.textContent(".privacy"), /never leaves|no upload/i);
+  await page.screenshot({ path: join(outDir, `web-start${live ? "-live" : ""}.png`), fullPage: true });
+  stats.push(["index.html", "ok", `${requests.length} requests`]);
+
+  // --- 1. leaky.pdf: check must FAIL and list hidden text ---
+  step("upload leaky.pdf, expect FAIL with the hidden lines");
+  await upload(page, join(root, "fixtures", "leaky.pdf"));
+  const v1 = await waitBadge(page);
+  assert.equal(v1, "FAIL");
+  const report1 = await page.textContent("#report");
+  assert.match(report1, /TEXT HIDDEN UNDER DARK BOXES \(4\)/);
+  assert.match(report1, /Client: Aisha Khan/);
+  assert.match(report1, /Account: 4417 8802 9931 5521/);
+  assert.match(report1, /PERSONAL-DATA PATTERNS \(3\)/);
+  assert.match(report1, /METADATA \(3\)/);
+  assert.equal(await page.isVisible("#preview"), true);
+  const previewInk = await page.evaluate(() => {
+    const c = document.getElementById("preview");
+    const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+    let dark = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] < 60) dark++;
+    return { w: c.width, h: c.height, dark };
+  });
+  assert.ok(previewInk.w > 200 && previewInk.dark > 2000, `preview should show the page (${JSON.stringify(previewInk)})`);
+  await page.screenshot({ path: join(outDir, `web-fail${live ? "-live" : ""}.png`), fullPage: true });
+  stats.push(["check leaky", "FAIL as expected", `${previewInk.w}x${previewInk.h} preview`]);
+
+  // --- 2. flatten download -> CLI check must PASS ---
+  step("flatten & download, then verify the download with the CLI");
+  const safePath = join(outDir, `e2e-safe${live ? "-live" : ""}.pdf`);
+  const safeName = await download(page, "#btn-flatten", safePath);
+  assert.equal(safeName, "leaky-safe.pdf");
+  const safe = cliCheck(safePath);
+  assert.equal(safe.report.verdict, "PASS");
+  assert.equal(safe.report.totals.chars, 0);
+  assert.equal(safe.report.pageCount, 1);
+  const passBadge = await waitBadge(page);
+  assert.equal(passBadge, "PASS");
+  stats.push(["flatten", safeName, `${safePath} → CLI PASS, 0 chars`]);
+
+  // --- 3. exposed.pdf: check FAIL (PII), redact --auto -> PASS + 3 lines listed ---
+  step("upload exposed.pdf, redact PII lines & download, expect PASS and 3 blacked-out lines");
+  await upload(page, join(root, "fixtures", "exposed.pdf"));
+  assert.equal(await waitBadge(page), "FAIL");
+  assert.match(await page.textContent("#report"), /PERSONAL-DATA PATTERNS \(3\)/);
+  const redPath = join(outDir, `e2e-redacted${live ? "-live" : ""}.pdf`);
+  const redName = await download(page, "#btn-redact", redPath);
+  assert.equal(redName, "exposed-redacted.pdf");
+  const red = cliCheck(redPath);
+  assert.equal(red.report.verdict, "PASS");
+  assert.equal(red.report.totals.chars, 0);
+  await page.waitForFunction(
+    () => /Blacked out|Saved exposed-redacted\.pdf/.test(document.getElementById("status").textContent) ||
+      /Saved exposed-redacted\.pdf/.test(document.getElementById("status").textContent),
+    null,
+    { timeout: 30000 },
+  );
+  const status = await page.textContent("#status");
+  assert.match(status, /Saved exposed-redacted\.pdf/);
+  assert.match(status, /3 line\(s\) blacked out/);
+  assert.match(status, /4417 8802 9931 5521/);
+  assert.match(status, /Names are not auto-detected/);
+  assert.doesNotMatch(status, /Client: Aisha Khan/);
+  // re-check inside the page should show PASS
+  await page.waitForFunction(
+    () => document.querySelector("#verdict .badge")?.textContent.trim() === "PASS",
+    null,
+    { timeout: 30000 },
+  );
+  stats.push(["redact PII", redName, "CLI PASS, 3 lines blacked out, page re-check PASS"]);
+
+  // --- 4. invalid file -> visible error, no crash ---
+  step("upload a non-PDF, expect a readable error");
+  const badPath = join(outDir, "not-a.pdf");
+  writeFileSync(badPath, "this is not a pdf");
+  await upload(page, badPath);
+  await page.waitForSelector("#error:not([hidden])", { timeout: 30000 });
+  assert.match(await page.textContent("#error"), /Could not read this PDF/);
+  stats.push(["bad file", "error shown", (await page.textContent("#error")).slice(0, 60)]);
+
+  // --- 5. nothing left the browser ---
+  const origin = new URL(base).origin;
+  const external = requests.filter((u) => !u.startsWith(origin) && !u.startsWith("data:") && !u.startsWith("blob:"));
+  assert.deepEqual(external, [], `unexpected external requests: ${external.join(", ")}`);
+  stats.push(["network", "local only", `${requests.length} requests, 0 external`]);
+
+  const appErrors = errors.filter((e) => !/Could not read this PDF/.test(e) && !/InvalidPDF|InvalidPDFException/.test(e));
+  stats.push(["console errors", appErrors.length ? appErrors.join(" | ") : "none", ""]);
+
+  await browser.close();
+  if (server) server.close();
+
+  console.log("\nweb E2E results:");
+  for (const row of stats) console.log("  " + row.filter(Boolean).join("  ·  "));
+  if (appErrors.length) {
+    console.error("console errors:", appErrors);
+    process.exitCode = 1;
+  }
+  console.log("web E2E: PASS");
+}
+
+main().catch((err) => {
+  console.error("web E2E: FAIL");
+  console.error(err);
+  process.exit(1);
+});

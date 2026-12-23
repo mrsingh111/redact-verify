@@ -20,6 +20,11 @@ redaction mistake there is.
 
 No uploads, no accounts, no network calls. It runs on your machine.
 
+**Try it in your browser (nothing is uploaded):
+<https://mrsingh111.github.io/redact-verify/>**
+
+[![redact-verify web app](docs/screenshot.png)](https://mrsingh111.github.io/redact-verify/)
+
 ![redact-verify in the terminal](docs/demo.png)
 
 ```
@@ -62,9 +67,10 @@ PASS  safe.pdf
   No text layer — the file is flat image data. Nothing to recover.
 ```
 
-## Install
+## Install the CLI
 
-Requires Node.js 20 or newer.
+Requires Node.js 20 or newer. (The browser app needs no install at all — just
+open the link above.)
 
 ```bash
 git clone https://github.com/mrsingh111/redact-verify && cd redact-verify
@@ -88,6 +94,22 @@ node bin/redact-verify.mjs check out/demo-safe.pdf            # PASS (exit 0)
 
 All data in the specimen is invented (example.com email, `4111` test card,
 invalid SSN range).
+
+## Browser version
+
+The page at <https://mrsingh111.github.io/redact-verify/> is the same check,
+flatten and redact, built as a static site in `docs/`. Everything runs in the
+tab: pdf.js reads the PDF, `<canvas>` rasterizes it, pdf-lib writes the result.
+No backend, no fetch of your file, no analytics — you can confirm in DevTools
+(or in the automated test, which asserts zero requests leave the page origin).
+
+The browser app and the CLI share the extraction, pattern-scanning and verdict
+logic in `src/`; only the PDF loading and canvas differ.
+
+```bash
+npm run build:web     # bundles web/ + src/ into docs/ (esbuild), vendors pdf.js assets
+npm run test:web      # drives real Chrome headless: check, downloads, CLI re-verify
+```
 
 ## Usage
 
@@ -132,14 +154,20 @@ A file **FAIL**s if text is hidden under a box or a PII pattern is present;
 
 ```
 bin/redact-verify.mjs     CLI entry point
-src/pdf.mjs               text items, dark boxes from the operator list
-src/pii.mjs               personal-data pattern scanner
-src/verify.mjs            builds the report and verdict
+src/extract.mjs           text items, dark boxes from the operator list (shared)
+src/core.mjs              metadata findings + verdict (shared)
+src/pii.mjs               personal-data pattern scanner (shared)
+src/pdf.mjs               Node PDF loading
+src/verify.mjs            check a PDF (Node)
 src/report.mjs            terminal output
 src/flatten.mjs           rasterize / auto-redact to image-only PDF
+web/                      browser app source (app.mjs, index.html, styles.css)
+scripts/build-web.mjs     esbuild bundle -> docs/
+docs/                     built static site + demo images (served by GitHub Pages)
 fixtures/                 generated test PDFs
 examples/                 make-demo.mjs (fake leaky PDF), make-demo-image.mjs
-test/run.mjs              node --test suite
+test/run.mjs              CLI test suite (node --test)
+test/web-e2e.mjs          browser end-to-end test (Playwright + system Chrome)
 ```
 
 ## Tests
@@ -147,7 +175,13 @@ test/run.mjs              node --test suite
 ```bash
 npm run fixtures      # regenerate the four sample PDFs
 npm test              # 9 tests: verdicts, CLI exit codes, pixel checks
+npm run test:web      # browser E2E in Chrome (or set CHROME_PATH)
 ```
+
+The browser test uploads a leaky PDF, asserts the FAIL report names the hidden
+text, downloads the flattened file and checks it with the CLI (PASS, 0 chars),
+does the same for `redact` on visible PII, feeds a non-PDF to check the error
+state, and fails if any request leaves the page origin.
 
 The fixtures are generated in code (`fixtures/make-fixtures.mjs`) so every
 case is reproducible:

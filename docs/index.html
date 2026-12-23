@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>redact-verify — does your redacted PDF still leak the text?</title>
+    <meta
+      name="description"
+      content="Check whether a redacted PDF still leaks the text hidden under its black boxes, then flatten it so it doesn't. Runs entirely in your browser — no upload."
+    />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d1117'/%3E%3Crect x='6' y='9' width='20' height='5' fill='%23ff6b6b'/%3E%3Crect x='6' y='18' width='14' height='5' fill='%233fb950'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>redact-verify</h1>
+      <p class="tagline">Does your “redacted” PDF still give up the text under the black boxes?</p>
+      <p class="privacy">Runs entirely in your browser — no upload, no account, no network calls.</p>
+    </header>
+
+    <main>
+      <section class="drop" id="drop">
+        <input type="file" id="file" accept="application/pdf,.pdf" />
+        <p class="drop-title">Drop a PDF here</p>
+        <p class="drop-sub">or <label for="file">choose a file</label> · processed locally · 25 MB max</p>
+      </section>
+
+      <p class="error" id="error" role="alert" hidden></p>
+
+      <section class="panel" id="panel" hidden>
+        <div class="filebar">
+          <span class="fname" id="fileName"></span>
+          <div class="actions">
+            <button id="btn-flatten" class="btn" disabled>Flatten &amp; download</button>
+            <button id="btn-redact" class="btn" disabled>Redact PII lines &amp; download</button>
+          </div>
+        </div>
+
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+
+        <div class="grid">
+          <div class="report">
+            <div id="verdict"></div>
+            <div id="report"></div>
+          </div>
+          <figure class="preview">
+            <canvas id="preview" hidden aria-label="First page preview"></canvas>
+            <figcaption>Page 1 preview</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="notes">
+        <h2>What it checks</h2>
+        <ul>
+          <li><strong>Text under dark boxes</strong> — a black rectangle paints over text; the text is still in the file.</li>
+          <li><strong>Personal-data patterns</strong> — emails, IBANs, SSNs, and runs of 9+ digits (phones, account/card numbers).</li>
+          <li><strong>Metadata</strong> — Author, Title, Subject, Keywords, plus any field carrying a pattern above.</li>
+        </ul>
+        <h2>What the buttons do</h2>
+        <ul>
+          <li><strong>Flatten</strong> — rewrites every page as an image: same look, no text layer, no metadata.</li>
+          <li><strong>Redact PII lines</strong> — blacks out lines matching the patterns above, then flattens. <em>Names and addresses are not auto-detected</em>; review the output or use the CLI’s <code>--box</code>.</li>
+        </ul>
+        <p class="foot">
+          <a href="https://github.com/mrsingh111/redact-verify">Source &amp; CLI on GitHub</a> · MIT ·
+          Rasterized pages can still be OCR’d — this removes the text layer, it does not hide text you left visible.
+        </p>
+      </section>
+    </main>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
