@@ -756,23 +756,6 @@ a {
   padding: 11px 18px;
   font-size: 0.95rem;
   text-decoration: none;
-  position: relative;
-  overflow: hidden;
-}
-
-.hero-cta::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.22) 50%, transparent 70%);
-  transform: translateX(-130%);
-  pointer-events: none;
-}
-
-@keyframes sheen {
-  to {
-    transform: translateX(130%);
-  }
 }
 
 .brand .logo {
@@ -865,28 +848,6 @@ a {
   transform: translateX(2px);
 }
 
-.demo-scan {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: -30%;
-  height: 30%;
-  background: linear-gradient(180deg, transparent, rgba(52, 211, 153, 0.22), transparent);
-  animation: scan 4.5s var(--ease-in-out) infinite;
-  pointer-events: none;
-}
-
-@keyframes scan {
-  0% {
-    transform: translateY(0);
-  }
-  55% {
-    transform: translateY(430%);
-  }
-  100% {
-    transform: translateY(430%);
-  }
-}
 
 .demo-caption {
   margin: 12px 2px 0;
@@ -897,64 +858,6 @@ a {
 
 .hero-demo[data-revealed="true"] .demo-caption {
   color: var(--red-bright);
-}
-
-/* --- ambient motion ----------------------------------------------------- */
-
-.aurora {
-  position: absolute;
-  width: 560px;
-  height: 560px;
-  border-radius: 50%;
-  filter: blur(70px);
-  opacity: 0.4;
-  will-change: transform;
-}
-
-.aurora.a1 {
-  top: -240px;
-  left: -140px;
-  background: radial-gradient(circle, rgba(52, 211, 153, 0.5), transparent 65%);
-  animation: drift1 26s ease-in-out infinite alternate;
-}
-
-.aurora.a2 {
-  top: -200px;
-  right: -160px;
-  background: radial-gradient(circle, rgba(244, 63, 94, 0.42), transparent 65%);
-  animation: drift2 32s ease-in-out infinite alternate;
-}
-
-@keyframes drift1 {
-  from {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  to {
-    transform: translate3d(90px, 60px, 0) scale(1.12);
-  }
-}
-
-@keyframes drift2 {
-  from {
-    transform: translate3d(0, 0, 0) scale(1.05);
-  }
-  to {
-    transform: translate3d(-80px, 50px, 0) scale(0.95);
-  }
-}
-
-.spotlight {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(520px at var(--mx, 50%) var(--my, 0%), rgba(255, 107, 107, 0.08), transparent 65%);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .hero-cta:hover::after {
-    animation: sheen 700ms var(--ease-out);
-  }
 }
 
 /* --- progress bar ------------------------------------------------------- */
@@ -991,47 +894,7 @@ a {
   }
 }
 
-/* --- cards: scroll reveal + pointer spotlight --------------------------- */
-
-.notes .card {
-  position: relative;
-  overflow: hidden;
-  transition:
-    transform 480ms var(--ease-out),
-    opacity 480ms var(--ease-out),
-    border-color 180ms ease;
-}
-
-.motion-ready .notes .card:not(.in) {
-  opacity: 0;
-  transform: translateY(16px);
-}
-
-.notes .card.in {
-  transition-delay: calc(var(--i, 0) * 70ms);
-}
-
-.notes .card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 200ms ease;
-  background: radial-gradient(260px at var(--cx, 50%) var(--cy, 50%), rgba(52, 211, 153, 0.12), transparent 70%);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .notes .card:hover::after {
-    opacity: 1;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .aurora,
-  .aurora.a1,
-  .aurora.a2,
-  .demo-scan,
   .brand .logo {
     animation: none;
   }
@@ -1041,20 +904,34 @@ a {
     transition: opacity 200ms ease;
   }
 
-  .spotlight {
-    display: none;
-  }
-
-  .hero-cta::after {
-    display: none;
-  }
-
   .progress.indeterminate .progress-fill {
     animation: none;
     transform: translateX(0) scaleX(0.5);
   }
+}
 
-  .notes .card {
-    transition: none;
-  }
+/* --- custom PDF cursors (hotspots: doc/pointer at 3,2 · box at 16,16) --- */
+
+html,
+body {
+  cursor: url("cursor-doc.png") 3 2, default;
+}
+
+a,
+button,
+label,
+summary,
+.btn,
+.drop label {
+  cursor: url("cursor-pointer.png") 3 2, pointer;
+}
+
+button:disabled,
+.btn:disabled {
+  cursor: url("cursor-doc.png") 3 2, not-allowed;
+}
+
+.preview .overlay,
+.overlay.drawing {
+  cursor: url("cursor-box.png") 16 16, crosshair;
 }

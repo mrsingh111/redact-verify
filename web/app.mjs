@@ -579,11 +579,7 @@ els.btnSample.addEventListener("click", async () => {
   }
 });
 
-// --- hero demo: reveal / re-hide the text under the bars -------------------
-
-const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-let heroAuto = !reduceMotion.matches;
-let heroTimer = null;
+// --- hero demo: reveal / re-hide the text under the bars (manual only) ----
 
 function setRevealed(on) {
   if (!els.heroDemo) return;
@@ -596,79 +592,8 @@ function setRevealed(on) {
 }
 
 if (els.heroToggle && els.heroDemo) {
+  setRevealed(false);
   els.heroToggle.addEventListener("click", () => {
-    heroAuto = false;
-    if (heroTimer) clearInterval(heroTimer);
     setRevealed(els.heroDemo.dataset.revealed !== "true");
   });
-  if (heroAuto) {
-    let on = false;
-    setRevealed(false);
-    heroTimer = setInterval(() => {
-      on = !on;
-      setRevealed(on);
-    }, 4200);
-    reduceMotion.addEventListener?.("change", (e) => {
-      if (e.matches) {
-        heroAuto = false;
-        if (heroTimer) clearInterval(heroTimer);
-        setRevealed(false);
-      }
-    });
-  }
-}
-
-// --- ambient: pointer spotlight + card spotlight --------------------------
-
-const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-if (finePointer && !reduceMotion.matches) {
-  let raf = 0;
-  let mx = 0;
-  let my = 0;
-  window.addEventListener(
-    "pointermove",
-    (e) => {
-      mx = e.clientX;
-      my = e.clientY;
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        const root = document.documentElement.style;
-        root.setProperty("--mx", `${mx}px`);
-        root.setProperty("--my", `${my}px`);
-      });
-    },
-    { passive: true },
-  );
-  for (const card of document.querySelectorAll(".notes .card")) {
-    card.addEventListener(
-      "pointermove",
-      (e) => {
-        const r = card.getBoundingClientRect();
-        card.style.setProperty("--cx", `${e.clientX - r.left}px`);
-        card.style.setProperty("--cy", `${e.clientY - r.top}px`);
-      },
-      { passive: true },
-    );
-  }
-}
-
-// --- scroll reveal for the info cards -------------------------------------
-
-if (!reduceMotion.matches && "IntersectionObserver" in window) {
-  const cards = [...document.querySelectorAll(".notes .card")];
-  cards.forEach((c, i) => c.style.setProperty("--i", String(i)));
-  document.body.classList.add("motion-ready");
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const en of entries) {
-        if (en.isIntersecting) {
-          en.target.classList.add("in");
-          io.unobserve(en.target);
-        }
-      }
-    },
-    { threshold: 0.12 },
-  );
-  cards.forEach((c) => io.observe(c));
 }
