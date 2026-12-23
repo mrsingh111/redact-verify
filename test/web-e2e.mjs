@@ -30,6 +30,7 @@ const MIME = {
   ".js": "text/javascript; charset=utf-8",
   ".mjs": "text/javascript; charset=utf-8",
   ".png": "image/png",
+  ".svg": "image/svg+xml",
   ".json": "application/json",
   ".wasm": "application/wasm",
   ".pfb": "application/octet-stream",
@@ -140,6 +141,11 @@ async function main() {
   assert.equal(res.status(), 200);
   assert.match(await page.title(), /redact-verify/);
   assert.match(await page.textContent(".privacy"), /never leaves|no upload/i);
+  const logoOk = await page.evaluate(() => {
+    const img = document.querySelector(".brand .logo");
+    return !!img && img.complete && img.naturalWidth > 0;
+  });
+  assert.equal(logoOk, true, "header logo should load");
   await page.screenshot({ path: join(outDir, `web-start${live ? "-live" : ""}.png`), fullPage: true });
   stats.push(["index.html", "ok", `${requests.length} requests`]);
 

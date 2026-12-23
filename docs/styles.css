@@ -38,6 +38,18 @@ header {
   margin-bottom: 28px;
 }
 
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand .logo {
+  display: block;
+  border-radius: 11px;
+  flex: none;
+}
+
 h1 {
   margin: 0;
   font-size: 2rem;

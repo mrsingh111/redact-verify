@@ -1,5 +1,9 @@
 # redact-verify
 
+<p align="center">
+  <img src="docs/logo.png" width="420" alt="redact-verify logo: a black redaction bar over dark red text lines" />
+</p>
+
 **Does your "redacted" PDF still give up the text under the black boxes? Check in one command.**
 
 A black rectangle drawn on top of text does not delete the text. The words are
