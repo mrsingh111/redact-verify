@@ -13,7 +13,8 @@
   ],
   "scripts": {
     "fixtures": "node fixtures/make-fixtures.mjs",
-    "test": "node --test test/run.mjs"
+    "test": "node --test test/run.mjs",
+    "demo": "node examples/make-demo.mjs"
   },
   "engines": {
     "node": ">=20"
