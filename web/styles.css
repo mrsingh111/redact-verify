@@ -499,23 +499,89 @@ code {
   top: 20px;
 }
 
-.preview canvas {
+.canvas-wrap {
+  position: relative;
+  border-radius: 10px;
+  box-shadow: 0 24px 50px -28px rgba(0, 0, 0, 0.95);
+  animation: preview-in 260ms var(--ease-out) both;
+  background: #fff;
+}
+
+.canvas-wrap canvas {
   display: block;
   max-width: 100%;
   height: auto;
   border-radius: 10px;
+}
+
+#preview {
   border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 24px 50px -28px rgba(0, 0, 0, 0.95);
   background: #fff;
-  animation: preview-in 260ms var(--ease-out) both;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  background: transparent;
+}
+
+.overlay.drawing {
+  cursor: crosshair;
+}
+
+.preview-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pager,
+.box-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-indicator {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--dim);
+  min-width: 6.5em;
+  text-align: center;
+}
+
+.btn.tiny {
+  padding: 5px 9px;
+  font-size: 0.78rem;
+  border-radius: 7px;
 }
 
 .preview figcaption {
-  margin-top: 8px;
+  margin-top: 10px;
   color: var(--faint);
   font-size: 0.8rem;
   text-align: center;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
+}
+
+.pill {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 180, 41, 0.45);
+  background: var(--yellow-soft);
+  color: var(--yellow);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  white-space: nowrap;
 }
 
 /* --- notes cards -------------------------------------------------------- */
@@ -634,7 +700,7 @@ a {
   .panel,
   .badge,
   .line,
-  .preview canvas {
+  .canvas-wrap {
     animation-name: fade-only;
     animation-delay: 0ms;
     animation-duration: 200ms;

@@ -127,6 +127,35 @@ export function coverage(p, q) {
   return ((x1 - x0) * (y1 - y0)) / area;
 }
 
+// Text that is not in the page text layer: filled form fields and annotation
+// comments. Values like a checkbox's "Off" are skipped as noise.
+export async function extractOtherText(page) {
+  let anns = [];
+  try {
+    anns = await page.getAnnotations();
+  } catch {
+    return [];
+  }
+  const out = [];
+  const seen = new Set();
+  for (const a of anns || []) {
+    const name = typeof a.fieldName === "string" ? a.fieldName : "";
+    const raw = typeof a.fieldValue === "string" ? a.fieldValue.trim() : "";
+    if (raw && raw !== "Off") {
+      const key = `field:${name}:${raw}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ kind: "form field", name: name || "(unnamed)", value: raw });
+      }
+    }
+    if (a.subtype === "FreeText" || a.subtype === "Text") {
+      const c = typeof a.contents === "string" ? a.contents.trim() : "";
+      if (c) out.push({ kind: "annotation", name: a.subtype, value: c });
+    }
+  }
+  return out;
+}
+
 // Scans the operator list once and returns the dark filled boxes plus every
 // showText run with the fill luminance it was drawn in (0 = black, 1 = white).
 // Light text over a dark banner is visible: that luminance is how we tell a

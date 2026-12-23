@@ -8,7 +8,9 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createCanvas } from "@napi-rs/canvas";
 import { chromium } from "playwright-core";
+import { openPdf } from "../src/pdf.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -94,6 +96,23 @@ async function waitBadge(page) {
     return b && b.textContent.trim().length > 0;
   }, null, { timeout: 30000 });
   return (await page.textContent("#verdict .badge")).trim();
+}
+
+async function firstPagePixels(pdfPath, scale = 2) {
+  const doc = await openPdf(readFileSync(pdfPath));
+  const page = await doc.getPage(1);
+  const viewport = page.getViewport({ scale });
+  const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+  return { data: ctx.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width, height: canvas.height, viewport };
+}
+
+function lumPx(img, x, y) {
+  const i = (y * img.width + x) * 4;
+  return 0.2126 * img.data[i] + 0.7152 * img.data[i + 1] + 0.0722 * img.data[i + 2];
 }
 
 async function settle(page) {
@@ -241,7 +260,7 @@ async function main() {
   );
   const status = await page.textContent("#status");
   assert.match(status, /Saved exposed-redacted\.pdf/);
-  assert.match(status, /3 line\(s\) blacked out/);
+  assert.match(status, /3 pattern line\(s\) blacked out/);
   assert.match(status, /4417 8802 9931 5521/);
   assert.match(status, /Names are not auto-detected/);
   assert.doesNotMatch(status, /Client: Aisha Khan/);
@@ -253,7 +272,73 @@ async function main() {
   );
   stats.push(["redact PII", redName, "CLI PASS, 3 lines blacked out, page re-check PASS"]);
 
-  // --- 4. invalid file -> visible error, no crash ---
+  // --- 5. form fields fixture: values outside the page text layer are listed ---
+  step("upload fields.pdf, expect WARN listing form field values with their patterns");
+  await upload(page, join(root, "fixtures", "fields.pdf"));
+  assert.equal(await waitBadge(page), "WARN");
+  const fieldsReport = await page.textContent("#report");
+  assert.match(fieldsReport, /FORM FIELDS & ANNOTATIONS \(2\)/);
+  assert.match(fieldsReport, /contact_email/);
+  assert.match(fieldsReport, /aisha\.khan@example\.com/);
+  assert.match(fieldsReport, /contact_phone/);
+  assert.equal(await page.locator("#report .pill").count(), 2);
+  stats.push(["form fields", "WARN", "2 AcroForm values listed with pattern pills"]);
+
+  // --- 6. manual redaction box: drag on preview, undo, redraw, flatten, verify pixels ---
+  step("draw a manual box on the preview, undo it, draw again, flatten and check the pixels");
+  await upload(page, join(root, "fixtures", "exposed.pdf"));
+  assert.equal(await waitBadge(page), "WARN");
+  await settle(page);
+  const drawBox = async () => {
+    await page.locator("#overlay").scrollIntoViewIfNeeded();
+    const ob = await page.locator("#overlay").boundingBox();
+    const from = { x: ob.x + ob.width * 0.08, y: ob.y + ob.height * 0.055 };
+    const to = { x: ob.x + ob.width * 0.55, y: ob.y + ob.height * 0.12 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drawBox();
+  assert.match(await page.textContent("#box-hint"), /1 manual box on this page/);
+  assert.equal(await page.isEnabled("#btn-box-undo"), true);
+  await page.click("#btn-box-undo");
+  assert.match(await page.textContent("#box-hint"), /Drag on the page to add a black box/);
+  assert.equal(await page.isDisabled("#btn-box-undo"), true);
+  await drawBox();
+  assert.match(await page.textContent("#box-hint"), /1 manual box on this page/);
+  const manualPath = join(outDir, `e2e-manual${live ? "-live" : ""}.pdf`);
+  const manualName = await download(page, "#btn-flatten", manualPath);
+  assert.equal(manualName, "exposed-safe.pdf");
+  const manualCheck = cliCheck(manualPath);
+  assert.equal(manualCheck.report.verdict, "PASS");
+  assert.equal(manualCheck.report.totals.chars, 0);
+  await page.waitForFunction(
+    () => /1 manual box blacked out/.test(document.getElementById("status").textContent),
+    null,
+    { timeout: 30000 },
+  );
+  // The dragged region (PDF points: x 47.6-327.25, y 740.96-795.69) must now be black.
+  const img = await firstPagePixels(manualPath, 2);
+  const [ax, ay] = img.viewport.convertToViewportPoint(47.6, 740.96);
+  const [bx, by] = img.viewport.convertToViewportPoint(327.25, 795.69);
+  const bx0 = Math.round(Math.min(ax, bx) + 8);
+  const bx1 = Math.round(Math.max(ax, bx) - 8);
+  const by0 = Math.round(Math.min(ay, by) + 8);
+  const by1 = Math.round(Math.max(ay, by) - 8);
+  let dark = 0;
+  let total = 0;
+  for (let y = by0; y < by1; y++) {
+    for (let x = bx0; x < bx1; x++) {
+      total++;
+      if (lumPx(img, x, y) < 40) dark++;
+    }
+  }
+  assert.ok(total > 200, "sampled box area should have pixels");
+  assert.ok(dark / total > 0.97, `manual box region should be black (${dark}/${total})`);
+  stats.push(["manual box", manualName, `CLI PASS, ${(100 * dark / total).toFixed(1)}% black in dragged region`]);
+
+  // --- 7. invalid file -> visible error, no crash ---
   step("upload a non-PDF, expect a readable error");
   const badPath = join(outDir, "not-a.pdf");
   writeFileSync(badPath, "this is not a pdf");

@@ -92,8 +92,22 @@
             <div id="report"></div>
           </div>
           <figure class="preview">
-            <canvas id="preview" hidden aria-label="First page preview"></canvas>
-            <figcaption>Page 1 preview</figcaption>
+            <div class="canvas-wrap" id="canvas-wrap" hidden>
+              <canvas id="preview" aria-label="Page preview"></canvas>
+              <canvas id="overlay" class="overlay" aria-label="Drag to draw a manual redaction box over the page"></canvas>
+            </div>
+            <div class="preview-tools" id="preview-tools" hidden>
+              <div class="pager">
+                <button type="button" class="btn tiny" id="btn-page-prev" aria-label="Previous page" disabled>‹</button>
+                <span class="page-indicator" id="page-indicator">Page 1 / 1</span>
+                <button type="button" class="btn tiny" id="btn-page-next" aria-label="Next page" disabled>›</button>
+              </div>
+              <div class="box-tools">
+                <button type="button" class="btn tiny" id="btn-box-undo" disabled>Undo box</button>
+                <button type="button" class="btn tiny" id="btn-box-clear" disabled>Clear boxes</button>
+              </div>
+            </div>
+            <figcaption id="box-hint">Drag on the page to add a black box (e.g. over a name). Manual boxes apply to both downloads.</figcaption>
           </figure>
         </div>
       </section>
@@ -104,6 +118,7 @@
           <ul>
             <li><strong>Text under dark boxes</strong> — a black rectangle paints over text; the text is still in the file.</li>
             <li><strong>Personal-data patterns</strong> — emails, IBANs, SSNs, and runs of 9+ digits (phones, account/card numbers).</li>
+            <li><strong>Form fields &amp; annotations</strong> — filled AcroForm values and annotation comments (names, emails, phones) that live outside the page text layer.</li>
             <li><strong>Metadata</strong> — Author, Title, Subject, Keywords, plus any field carrying a pattern above.</li>
           </ul>
         </article>
@@ -111,7 +126,8 @@
           <h2>What the buttons do</h2>
           <ul>
             <li><strong>Flatten</strong> — rewrites every page as an image: same look, no text layer, no metadata.</li>
-            <li><strong>Redact PII lines</strong> — blacks out lines matching the patterns above, then flattens. <em>Names and addresses are not auto-detected</em>; review the output or use the CLI’s <code>--box</code>.</li>
+            <li><strong>Redact PII lines</strong> — blacks out lines matching the patterns above, then flattens. <em>Names and addresses are not auto-detected</em> — draw a manual box over them on the preview instead.</li>
+            <li><strong>Manual boxes</strong> — drag on the preview to add a black box (e.g. over a name); boxes apply to both downloads. Use ‹ › to check other pages.</li>
           </ul>
         </article>
         <article class="card">

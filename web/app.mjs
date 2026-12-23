@@ -1,8 +1,16 @@
-// Browser app: the same check/flatten/redact as the CLI, entirely client-side.
-// No fetch(), no upload. The PDF bytes never leave this tab.
+// Browser app: the same check/flatten/redact as the CLI, entirely client-side,
+// plus manual redaction boxes and multi-page preview. No upload, no network.
 import * as pdfjs from "pdfjs-dist/build/pdf.mjs";
 import { PDFDocument } from "pdf-lib";
-import { attachTextLuminance, extractItems, extractOps, findHiddenText, linesOf, textOf } from "../src/extract.mjs";
+import {
+  attachTextLuminance,
+  extractItems,
+  extractOps,
+  extractOtherText,
+  findHiddenText,
+  linesOf,
+  textOf,
+} from "../src/extract.mjs";
 import { scanText } from "../src/pii.mjs";
 import { summarize } from "../src/core.mjs";
 
@@ -18,16 +26,34 @@ const els = {
   fileName: $("fileName"),
   status: $("status"),
   spinner: $("spinner"),
-  btnSample: $("btn-sample"),
   verdict: $("verdict"),
   report: $("report"),
   preview: $("preview"),
+  overlay: $("overlay"),
+  previewWrap: $("canvas-wrap"),
+  previewTools: $("preview-tools"),
+  pagePrev: $("btn-page-prev"),
+  pageNext: $("btn-page-next"),
+  pageIndicator: $("page-indicator"),
+  boxUndo: $("btn-box-undo"),
+  boxClear: $("btn-box-clear"),
+  boxHint: $("box-hint"),
   btnFlatten: $("btn-flatten"),
   btnRedact: $("btn-redact"),
+  btnSample: $("btn-sample"),
   error: $("error"),
 };
 
-const state = { name: "", bytes: null };
+const state = {
+  name: "",
+  bytes: null,
+  doc: null,
+  page: 1,
+  pageCount: 1,
+  boxes: new Map(), // page number -> [{x0, y0, x1, y1}] in PDF points
+  viewport: null,
+};
+let drag = null;
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -72,6 +98,7 @@ async function check(bytes, name) {
     const { darkBoxes, runs } = await extractOps(page, OPS);
     attachTextLuminance(items, runs);
     const text = textOf(items);
+    const otherText = (await extractOtherText(page)).map((o) => ({ ...o, pii: scanText(o.value) }));
     pages.push({
       index: n,
       text,
@@ -80,26 +107,160 @@ async function check(bytes, name) {
       darkBoxCount: darkBoxes.length,
       hidden: findHiddenText(items, darkBoxes),
       pii: scanText(text),
+      otherText,
     });
-    if (n === 1) await drawPreview(page);
     page.cleanup();
   }
-  return summarize({ fileName: name, bytes: bytes.length, pageCount: doc.numPages, pages, info });
+  return { report: summarize({ fileName: name, bytes: bytes.length, pageCount: doc.numPages, pages, info }), doc };
 }
 
-async function drawPreview(page) {
+// --- preview + manual boxes ------------------------------------------------
+
+async function showPage(n) {
+  if (!state.doc) return;
+  const total = state.doc.numPages;
+  const pageNum = Math.min(Math.max(1, n), total);
+  const page = await state.doc.getPage(pageNum);
   const base = page.getViewport({ scale: 1 });
   const scale = Math.min(2, 620 / base.width);
   const viewport = page.getViewport({ scale });
   const canvas = els.preview;
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
-  canvas.hidden = false;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+
+  els.overlay.width = canvas.width;
+  els.overlay.height = canvas.height;
+  state.viewport = viewport;
+  state.page = pageNum;
+  state.pageCount = total;
+  els.previewWrap.hidden = false;
+  els.previewTools.hidden = false;
+  redrawOverlay();
+  updateBoxUi();
+  page.cleanup();
 }
+
+function boxCount(page = state.page) {
+  return (state.boxes.get(page) || []).length;
+}
+
+function updateBoxUi() {
+  els.pageIndicator.textContent = `Page ${state.page} / ${state.pageCount}`;
+  els.pagePrev.disabled = state.page <= 1;
+  els.pageNext.disabled = state.page >= state.pageCount;
+  const n = boxCount();
+  els.boxUndo.disabled = n === 0;
+  els.boxClear.disabled = n === 0;
+  els.boxHint.textContent =
+    n === 0
+      ? "Drag on the page to add a black box (e.g. over a name). Manual boxes apply to both downloads."
+      : `${n} manual box${n > 1 ? "es" : ""} on this page — they will be blacked out in both downloads.`;
+}
+
+function drawRect(ctx, viewport, b, temp = false) {
+  const [ax, ay] = viewport.convertToViewportPoint(b.x0, b.y0);
+  const [bx, by] = viewport.convertToViewportPoint(b.x1, b.y1);
+  const x = Math.min(ax, bx);
+  const y = Math.min(ay, by);
+  const w = Math.abs(bx - ax);
+  const h = Math.abs(by - ay);
+  ctx.fillStyle = temp ? "rgba(255, 107, 107, 0.35)" : "rgba(0, 0, 0, 0.86)";
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = "#ff6b6b";
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 3]);
+  ctx.strokeRect(x + 0.75, y + 0.75, Math.max(0, w - 1.5), Math.max(0, h - 1.5));
+  ctx.setLineDash([]);
+}
+
+function redrawOverlay() {
+  const ctx = els.overlay.getContext("2d");
+  ctx.clearRect(0, 0, els.overlay.width, els.overlay.height);
+  if (!state.viewport) return;
+  for (const b of state.boxes.get(state.page) || []) drawRect(ctx, state.viewport, b, false);
+  if (drag) {
+    const x = Math.min(drag.start.x, drag.cur.x);
+    const y = Math.min(drag.start.y, drag.cur.y);
+    const w = Math.abs(drag.cur.x - drag.start.x);
+    const h = Math.abs(drag.cur.y - drag.start.y);
+    const ctx2 = els.overlay.getContext("2d");
+    ctx2.fillStyle = "rgba(255, 107, 107, 0.3)";
+    ctx2.fillRect(x, y, w, h);
+    ctx2.strokeStyle = "#ff6b6b";
+    ctx2.lineWidth = 1.5;
+    ctx2.setLineDash([4, 3]);
+    ctx2.strokeRect(x, y, w, h);
+    ctx2.setLineDash([]);
+  }
+}
+
+function pointerPos(e) {
+  const r = els.overlay.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) * (els.overlay.width / r.width),
+    y: (e.clientY - r.top) * (els.overlay.height / r.height),
+  };
+}
+
+els.overlay.addEventListener("pointerdown", (e) => {
+  if (!state.doc || !state.viewport) return;
+  els.overlay.setPointerCapture?.(e.pointerId);
+  els.overlay.classList.add("drawing");
+  drag = { start: pointerPos(e), cur: pointerPos(e) };
+  redrawOverlay();
+});
+els.overlay.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  drag.cur = pointerPos(e);
+  redrawOverlay();
+});
+function finishDrag() {
+  if (!drag) return;
+  const { start, cur } = drag;
+  drag = null;
+  els.overlay.classList.remove("drawing");
+  if (Math.abs(cur.x - start.x) < 6 || Math.abs(cur.y - start.y) < 6) {
+    redrawOverlay();
+    return;
+  }
+  const toPdf = (x, y) => state.viewport.convertToPdfPoint(x, y);
+  const [p0x, p0y] = toPdf(Math.min(start.x, cur.x), Math.min(start.y, cur.y));
+  const [p1x, p1y] = toPdf(Math.max(start.x, cur.x), Math.max(start.y, cur.y));
+  const box = {
+    x0: Math.min(p0x, p1x),
+    y0: Math.min(p0y, p1y),
+    x1: Math.max(p0x, p1x),
+    y1: Math.max(p0y, p1y),
+  };
+  const list = state.boxes.get(state.page) || [];
+  list.push(box);
+  state.boxes.set(state.page, list);
+  redrawOverlay();
+  updateBoxUi();
+}
+els.overlay.addEventListener("pointerup", finishDrag);
+els.overlay.addEventListener("pointercancel", finishDrag);
+els.pagePrev.addEventListener("click", () => showPage(state.page - 1));
+els.pageNext.addEventListener("click", () => showPage(state.page + 1));
+els.boxUndo.addEventListener("click", () => {
+  const list = state.boxes.get(state.page) || [];
+  list.pop();
+  if (list.length) state.boxes.set(state.page, list);
+  else state.boxes.delete(state.page);
+  redrawOverlay();
+  updateBoxUi();
+});
+els.boxClear.addEventListener("click", () => {
+  state.boxes.delete(state.page);
+  redrawOverlay();
+  updateBoxUi();
+});
+
+// --- rasterize -------------------------------------------------------------
 
 function canvasBytes(canvas) {
   return new Promise((resolve, reject) => {
@@ -110,7 +271,7 @@ function canvasBytes(canvas) {
   });
 }
 
-async function rasterize(bytes, { auto = false, scale = 2, onProgress } = {}) {
+async function rasterize(bytes, { auto = false, scale = 2, onProgress, boxes } = {}) {
   const doc = await loadDoc(bytes);
   const out = await PDFDocument.create();
   out.setCreator("redact-verify");
@@ -130,15 +291,22 @@ async function rasterize(bytes, { auto = false, scale = 2, onProgress } = {}) {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvas, canvasContext: ctx, viewport }).promise;
 
+    const pageBoxes = [...((boxes?.get?.(n) || []))];
     if (auto) {
       const lines = linesOf(await extractItems(page));
-      ctx.fillStyle = "#000000";
       for (const line of lines) {
         if (!scanText(line.text).length) continue;
         redacted.push({ page: n, text: line.text.trim() });
         const b = line.box;
-        const [ax, ay] = viewport.convertToViewportPoint(b.x0 - 3, b.y0 - 3);
-        const [bx, by] = viewport.convertToViewportPoint(b.x1 + 3, b.y1 + 3);
+        pageBoxes.push({ x0: b.x0 - 3, y0: b.y0 - 3, x1: b.x1 + 3, y1: b.y1 + 3 });
+      }
+    }
+
+    if (pageBoxes.length) {
+      ctx.fillStyle = "#000000";
+      for (const b of pageBoxes) {
+        const [ax, ay] = viewport.convertToViewportPoint(b.x0, b.y0);
+        const [bx, by] = viewport.convertToViewportPoint(b.x1, b.y1);
         ctx.fillRect(
           Math.min(ax, bx) - 1,
           Math.min(ay, by) - 1,
@@ -156,6 +324,8 @@ async function rasterize(bytes, { auto = false, scale = 2, onProgress } = {}) {
   }
   return { bytes: await out.save(), redacted };
 }
+
+// --- report ----------------------------------------------------------------
 
 function verdictBadge(verdict) {
   const cls = verdict === "FAIL" ? "fail" : verdict === "WARN" ? "warn" : "pass";
@@ -177,7 +347,10 @@ function renderReport(r) {
       el("p", { class: "hint", text: "Still selectable / copy-pasteable from the file:" }),
     );
     hidden.forEach((h, i) => {
-      const row = el("div", { class: "line" }, [el("span", { class: "pg", text: `page ${h.page}` }), el("code", { text: JSON.stringify(h.str) })]);
+      const row = el("div", { class: "line" }, [
+        el("span", { class: "pg", text: `page ${h.page}` }),
+        el("code", { text: JSON.stringify(h.str) }),
+      ]);
       row.style.setProperty("--i", String(Math.min(i, 6)));
       frag.append(row);
     });
@@ -190,8 +363,31 @@ function renderReport(r) {
       el("p", { class: "hint", text: "In the text layer — review whether these should be shared:" }),
     );
     pii.forEach((h, i) => {
-      const row = el("div", { class: "line" }, [el("span", { class: "pg", text: `page ${h.page}` }), el("span", { class: "kind", text: h.type }), el("code", { text: JSON.stringify(h.value) })]);
+      const row = el("div", { class: "line" }, [
+        el("span", { class: "pg", text: `page ${h.page}` }),
+        el("span", { class: "kind", text: h.type }),
+        el("code", { text: JSON.stringify(h.value) }),
+      ]);
       row.style.setProperty("--i", String(Math.min(hidden.length + i, 6)));
+      frag.append(row);
+    });
+  }
+
+  const others = r.pages.flatMap((p) => (p.otherText || []).map((o) => ({ page: p.index, ...o })));
+  if (others.length) {
+    const flagged = others.some((o) => o.pii.length);
+    frag.append(
+      el("h2", { class: `sec ${flagged ? "warn" : ""}`, text: `FORM FIELDS & ANNOTATIONS (${others.length})` }),
+      el("p", { class: "hint", text: "Stored outside the page text layer — scanned for patterns:" }),
+    );
+    others.forEach((o, i) => {
+      const row = el("div", { class: "line" }, [
+        el("span", { class: "pg", text: `page ${o.page}` }),
+        el("span", { class: "kind", text: o.kind }),
+        el("code", { text: `${o.name}: ${JSON.stringify(o.value)}` }),
+        o.pii.length ? el("span", { class: "pill", text: o.pii.map((x) => x.type).join(", ") }) : null,
+      ]);
+      row.style.setProperty("--i", String(Math.min(hidden.length + pii.length + i, 6)));
       frag.append(row);
     });
   }
@@ -200,8 +396,11 @@ function renderReport(r) {
     frag.append(el("h2", { class: "sec warn", text: `METADATA (${r.metadata.personal.length})` }));
     r.metadata.personal.forEach((m, i) => {
       const note = m.source === "field" ? "" : ` (${m.source})`;
-      const row = el("div", { class: "line" }, [el("span", { class: "kind", text: m.key }), el("code", { text: JSON.stringify(m.value) + note })]);
-      row.style.setProperty("--i", String(Math.min(pii.length + i, 6)));
+      const row = el("div", { class: "line" }, [
+        el("span", { class: "kind", text: m.key }),
+        el("code", { text: JSON.stringify(m.value) + note }),
+      ]);
+      row.style.setProperty("--i", String(Math.min(pii.length + others.length + i, 6)));
       frag.append(row);
     });
   }
@@ -210,14 +409,17 @@ function renderReport(r) {
   if (r.verdict === "FAIL") {
     frag.append(
       el("p", { class: "hint" }, [
-        hidden.length
-          ? "A black rectangle does not delete text. "
-          : "",
+        hidden.length ? "A black rectangle does not delete text. " : "",
         "Flatten to images so nothing survives except the pixels — or redact lines matching the patterns above first.",
       ]),
     );
   } else if (r.verdict === "WARN") {
-    frag.append(el("p", { class: "hint", text: "No text hidden under a dark box. Review the pattern matches and metadata above; redact PII lines if they should not be shared, or flatten to drop the text layer and metadata entirely." }));
+    frag.append(
+      el("p", {
+        class: "hint",
+        text: "No text hidden under a dark box. Review the pattern matches, form fields/annotations and metadata above; redact PII lines if they should not be shared, or flatten to drop the text layer, fields, annotations and metadata entirely.",
+      }),
+    );
   } else if (r.totals.chars === 0) {
     frag.append(el("p", { class: "hint good", text: "No text layer — the file is flat image data. Nothing to recover." }));
   } else {
@@ -252,7 +454,9 @@ async function runCheck() {
   els.verdict.replaceChildren();
   els.report.replaceChildren();
   try {
-    const report = await check(state.bytes, state.name);
+    const { report, doc } = await check(state.bytes, state.name);
+    state.doc = doc;
+    await showPage(Math.min(state.page, doc.numPages));
     els.verdict.replaceChildren(verdictBadge(report.verdict));
     els.report.replaceChildren(renderReport(report));
     els.btnFlatten.disabled = false;
@@ -262,8 +466,8 @@ async function runCheck() {
         ? "Passed."
         : report.verdict === "FAIL"
           ? "This file leaks what the boxes were meant to hide."
-          : report.totals.pii > 0
-            ? "No hidden text, but pattern matches in the text layer need a look."
+          : report.totals.pii > 0 || report.totals.otherPii > 0
+            ? "No hidden text, but pattern matches need a look."
             : "Metadata still identifies this file.",
       false,
     );
@@ -282,20 +486,27 @@ async function runAction(kind) {
   try {
     const { bytes, redacted } = await rasterize(state.bytes, {
       auto: kind === "redact",
+      boxes: state.boxes,
       onProgress: ({ page, pages }) => setStatus(`${verb} page ${page} of ${pages}…`, true),
     });
+    const manual = [...state.boxes.values()].reduce((n, list) => n + list.length, 0);
     const base = state.name.replace(/\.pdf$/i, "");
     const outName = `${base}-${kind === "redact" ? "redacted" : "safe"}.pdf`;
     download(bytes, outName);
+    const parts = [];
+    if (manual) parts.push(`${manual} manual box${manual > 1 ? "es" : ""} blacked out`);
+    if (redacted.length)
+      parts.push(
+        `${redacted.length} pattern line(s) blacked out: ` + redacted.map((r) => `p${r.page} ${JSON.stringify(r.text)}`).join("; "),
+      );
     const savedMsg =
-      kind === "flatten"
-        ? `Saved ${outName}: page images only, no text layer, no metadata.`
-        : `Saved ${outName} with ${redacted.length} line(s) blacked out: ` +
-          redacted.map((r) => `p${r.page} ${JSON.stringify(r.text)}`).join("; ") +
-          ". Names are not auto-detected — check the result.";
+      `Saved ${outName}: page images only, no text layer, no metadata` +
+      (parts.length ? ` — ${parts.join("; ")}.` : ".") +
+      (kind === "redact" ? " Names are not auto-detected — check the result." : "");
     setStatus(savedMsg + " Re-checking…", true);
-    // Re-check the produced file so the page shows the outcome.
-    const report = await check(bytes, outName);
+    const { report, doc } = await check(bytes, outName);
+    state.doc = doc;
+    await showPage(1);
     els.verdict.replaceChildren(verdictBadge(report.verdict));
     els.report.replaceChildren(renderReport(report));
     setStatus(savedMsg, false);
@@ -316,9 +527,13 @@ async function loadBytes(bytes, name) {
   }
   state.name = name || "document.pdf";
   state.bytes = bytes;
+  state.boxes = new Map();
+  state.page = 1;
+  state.doc = null;
   els.fileName.textContent = state.name;
   els.panel.hidden = false;
-  els.preview.hidden = true;
+  els.previewWrap.hidden = true;
+  els.previewTools.hidden = true;
   await runCheck();
 }
 

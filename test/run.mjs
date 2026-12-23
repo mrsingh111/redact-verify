@@ -75,6 +75,22 @@ test("check: white text on a dark banner is visible, not hidden", async () => {
   assert.equal(r.totals.hidden, 0);
 });
 
+test("check: form field values are listed and scanned for patterns", async () => {
+  const r = await verifyPdf(fixture("fields.pdf"));
+  assert.equal(r.verdict, "WARN");
+  assert.equal(r.totals.hidden, 0);
+  const others = r.pages.flatMap((p) => p.otherText);
+  assert.ok(
+    others.some((o) => o.kind === "form field" && o.value === "aisha.khan@example.com" && o.pii.some((x) => x.type === "email")),
+    "email field value should be listed with its pattern",
+  );
+  assert.ok(
+    others.some((o) => o.name === "contact_phone" && o.value.includes("7700 900123") && o.pii.length > 0),
+    "phone field value should be listed with its pattern",
+  );
+  assert.equal(r.totals.otherPii, 2);
+});
+
 test("check: pattern matches in visible text warn instead of failing", async () => {
   const r = await verifyPdf(fixture("exposed.pdf"));
   assert.equal(r.verdict, "WARN");

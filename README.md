@@ -20,7 +20,11 @@ redaction mistake there is.
 2. **flattens** the file to page images, so nothing survives except the pixels
    (visually identical, text layer gone, metadata gone);
 3. **redacts** what it can find — blacking out lines that match personal-data
-   patterns, plus any boxes you supply manually — before flattening.
+   patterns, plus any boxes you draw on the preview (or pass to the CLI) —
+   before flattening.
+
+In the browser app you can drag black boxes over anything the patterns miss
+(names, addresses, signatures) on any page, and both downloads honor them.
 
 No uploads, no accounts, no network calls. It runs on your machine.
 
@@ -108,7 +112,10 @@ No backend, no fetch of your file, no analytics — you can confirm in DevTools
 (or in the automated test, which asserts zero requests leave the page origin).
 
 The browser app and the CLI share the extraction, pattern-scanning and verdict
-logic in `src/`; only the PDF loading and canvas differ.
+logic in `src/`; only the PDF loading and canvas differ. The web preview shows
+any page with ‹ › navigation and accepts drag-to-draw manual redaction boxes
+(overlay canvas), which are mapped back to PDF points and burned into the
+downloaded pages along with any `--auto` lines.
 
 ```bash
 npm run build:web     # bundles web/ + src/ into docs/ (esbuild), vendors pdf.js assets
@@ -140,11 +147,13 @@ redact-verify redact  <in.pdf> <out.pdf> [--auto] [--box x,y,w,h]... [--scale 2]
 | --- | --- |
 | Text under dark fills | Text items whose bounding box is ≥50% covered by a dark filled shape (`fill` / `eoFill` after `constructPath` or `rectangle`) **and** that were drawn in a dark colour themselves. White text on a dark header is visible, so it is not flagged. |
 | Text layer | Emails, IBANs, SSNs, and runs of 9+ digits (phones, account/card numbers). |
+| Form fields & annotations | Filled AcroForm field values and FreeText/Text annotation comments (checkbox states like `Off` are ignored), each scanned for PII patterns. |
 | Metadata | `Author`, `Title`, `Subject`, `Keywords`, plus any metadata value matching a PII pattern. |
 
 - **FAIL** — text is hidden under a dark box. That is a definite leak; exit code 1.
-- **WARN** — no hidden text, but the text layer matches PII patterns (which may be
-  legitimate on a public form) or metadata identifies the document.
+- **WARN** — no hidden text, but the text layer, form fields, annotations or
+  metadata contain PII pattern matches (which may be legitimate on a public
+  form) or identifying metadata.
 - **PASS** — nothing flagged.
 
 Pattern matches in *visible* text only warn on purpose: a public IRS form really
@@ -184,16 +193,20 @@ test/web-e2e.mjs          browser end-to-end test (Playwright + system Chrome)
 ## Tests
 
 ```bash
-npm run fixtures      # regenerate the five sample PDFs
-npm test              # 11 tests: verdicts, CLI exit codes, pixel checks
+npm run fixtures      # regenerate the six sample PDFs
+npm test              # 12 tests: verdicts, CLI exit codes, pixel checks
 npm run test:web      # browser E2E in Chrome (or set CHROME_PATH)
 ```
 
-The browser test uploads a leaky PDF, asserts the FAIL report names the hidden
-text, downloads the flattened file and checks it with the CLI (PASS, 0 chars),
-checks that white text on a dark header passes, does the same for `redact` on
-visible PII, feeds a non-PDF to check the error state, and fails if any request
-leaves the page origin.
+The browser test clicks the "Try a sample PDF" button, uploads a leaky PDF and
+asserts the FAIL report names the hidden text and all 10 rows are visible,
+downloads the flattened file and checks it with the CLI (PASS, 0 chars), checks
+white text on a dark header passes, does the same for `redact` on visible PII,
+uploads a form-field fixture and expects the AcroForm values listed, draws a
+manual box on the preview (undo + redraw), flattens and verifies the dragged
+region is 100% black in the download, feeds a non-PDF to check the error state,
+verifies reduced-motion animations and mobile overflow, and fails if any
+request leaves the page origin.
 
 The fixtures are generated in code (`fixtures/make-fixtures.mjs`) so every
 case is reproducible:
@@ -205,6 +218,7 @@ case is reproducible:
 | `metadata.pdf` | no body text, author/title still set | WARN |
 | `exposed.pdf` | sensitive text visible, no boxes | WARN (pattern matches) |
 | `banner.pdf` | white text on a dark blue header (visible design) | PASS |
+| `fields.pdf` | clean page text, AcroForm values carry email + phone | WARN (fields listed) |
 
 The tests render PDFs to pixels and assert that flattening leaves the page
 looking the same, that `redact --auto` actually turns the email line black,
@@ -241,9 +255,10 @@ they look like the originals (dense W-9 text, headers, checkboxes intact).
 - **Pattern matches are not verdicts.** A phone number or email printed on
   purpose (a public form, a letterhead) warns like any other match; read the
   report before treating a WARN as a leak.
-- **Form field values (AcroForm) are not inspected yet.** A fillable PDF can
-  hold answers that are not in the page text layer. Flattening removes them
-  along with everything else, but `check` does not report their contents.
+- **Not every hidden text surface is inspected.** Form field values and
+  FreeText/Text annotation comments are reported; link targets, annotation
+  appearance streams, PDF attachments/embedded files, XFA data and JavaScript
+  are not. Flattening drops all of them along with the text layer.
 - **Images are not OCR'd.** Scanned pages with visible PII in the pixels are
   reported as PASS with 0 chars — that is the expected result for `flatten`
   output, but check scanned documents by eye.

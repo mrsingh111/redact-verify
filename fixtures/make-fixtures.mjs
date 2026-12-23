@@ -4,6 +4,7 @@
 // metadata.pdf   -> no body text, but author/title metadata still leaks a name
 // exposed.pdf    -> sensitive text fully visible, no boxes: input for `redact --auto`
 // banner.pdf     -> white text on a dark blue banner: visible design, NOT a leak
+// fields.pdf     -> clean page, but AcroForm field values carry an email and phone
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -101,9 +102,26 @@ async function buildBanner() {
   writeFileSync(join(here, "banner.pdf"), await doc.save());
 }
 
+async function buildFields() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([595, 842]);
+  page.drawText("CONTACT FORM", { x: 60, y: 770, size: 16, font });
+  page.drawText("Please complete all fields.", { x: 60, y: 745, size: 11, font });
+  const form = doc.getForm();
+  const email = form.createTextField("contact_email");
+  email.setText("aisha.khan@example.com");
+  email.addToPage(page, { x: 60, y: 650, width: 300, height: 24 });
+  const phone = form.createTextField("contact_phone");
+  phone.setText("+44 7700 900123");
+  phone.addToPage(page, { x: 60, y: 590, width: 220, height: 24 });
+  writeFileSync(join(here, "fields.pdf"), await doc.save());
+}
+
 await buildLeaky();
 await buildClean();
 await buildMetadataLeak();
 await buildExposed();
 await buildBanner();
+await buildFields();
 console.log("fixtures written to", here);

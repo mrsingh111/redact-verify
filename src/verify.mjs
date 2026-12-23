@@ -1,5 +1,5 @@
 // The check: is anything still recoverable from this "redacted" PDF?
-import { attachTextLuminance, extractItems, extractOps, findHiddenText, openPdf, textOf } from "./pdf.mjs";
+import { attachTextLuminance, extractItems, extractOps, extractOtherText, findHiddenText, openPdf, textOf } from "./pdf.mjs";
 import { scanText } from "./pii.mjs";
 import { summarize } from "./core.mjs";
 
@@ -20,6 +20,10 @@ export async function verifyPdf(bytes, { fileName = "input.pdf" } = {}) {
     attachTextLuminance(items, runs);
     const hidden = findHiddenText(items, darkBoxes);
     const text = textOf(items);
+    const otherText = (await extractOtherText(page)).map((o) => ({
+      ...o,
+      pii: scanText(o.value),
+    }));
     pages.push({
       index: n,
       text,
@@ -28,6 +32,7 @@ export async function verifyPdf(bytes, { fileName = "input.pdf" } = {}) {
       darkBoxCount: darkBoxes.length,
       hidden,
       pii: scanText(text),
+      otherText,
     });
     page.cleanup();
   }

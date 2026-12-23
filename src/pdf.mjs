@@ -25,6 +25,7 @@ export {
   attachTextLuminance,
   coverage,
   extractItems,
+  extractOtherText,
   findHiddenText,
   linesOf,
   textOf,
